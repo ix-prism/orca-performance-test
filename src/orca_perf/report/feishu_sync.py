@@ -286,12 +286,20 @@ def sync_baseline(baseline_path: Path) -> list[tuple[str, bool, str]]:
 # ---------------------------------------------------------------------------
 # 批量入口
 
-def sync_all(runs_root: Path) -> list[tuple[str, bool, str]]:
-    results = []
-    for run_dir in sorted(Path(runs_root).iterdir()):
-        if run_dir.is_dir():
-            ok, msg = sync_run(run_dir)
-            results.append((run_dir.name, ok, msg))
+def sync_all(runs_root: Path,
+             run_ids: list[str] | None = None) -> list[tuple[str, bool, str]]:
+    """同步 runs_root 下全部 run；run_ids 非空时只同步指定 run（按批推送）。"""
+    root = Path(runs_root)
+    if run_ids:
+        dirs = [root / r for r in run_ids if (root / r).is_dir()]
+        missing = [r for r in run_ids if not (root / r).is_dir()]
+        results = [(r, False, "本地不存在该 run 目录") for r in missing]
+    else:
+        dirs = sorted(d for d in root.iterdir() if d.is_dir())
+        results = []
+    for run_dir in dirs:
+        ok, msg = sync_run(run_dir)
+        results.append((run_dir.name, ok, msg))
     return results
 
 

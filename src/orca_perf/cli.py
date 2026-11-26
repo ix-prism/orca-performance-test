@@ -309,8 +309,9 @@ def cmd_sync(args) -> int:
     from orca_perf.report import feishu_sync
     s = get_settings()
     bad = 0
-    for name, ok, msg in feishu_sync.sync_all(Path(args.runs) if args.runs
-                                              else s.data_root / "runs"):
+    ids = [x.strip() for x in args.run_ids.split(",") if x.strip()] if args.run_ids else None
+    for name, ok, msg in feishu_sync.sync_all(
+            Path(args.runs) if args.runs else s.data_root / "runs", ids):
         print(f"{'OK ' if ok else '...'} {name}: {msg}")
         bad += 0 if ok else 1
     if args.baseline:
@@ -412,6 +413,8 @@ def main(argv=None) -> int:
 
     sync = sub.add_parser("sync")
     sync.add_argument("--runs", default=None)
+    sync.add_argument("--run-ids", default=None,
+                      help="只同步这些 run_id（逗号分隔；正式批次按批推送用）")
     sync.add_argument("--baseline", default=None,
                       help="同时把基线 JSON 写入「基线汇总」表（如 data/baselines/v1.json）")
     sync.set_defaults(func=cmd_sync)
