@@ -275,8 +275,24 @@ def cmd_run_s1(args) -> int:
 
 def cmd_report(args) -> int:
     from pathlib import Path
+    from orca_perf.report import render
     from orca_perf.report.aggregate import aggregate
-    rows = aggregate(Path(args.runs))
+
+    s = get_settings()
+    runs_root = Path(args.runs) if args.runs else s.data_root / "runs"
+    ids = ([x.strip() for x in args.run_ids.split(",") if x.strip()]
+           if args.run_ids else None)
+    if args.out or args.format in ("md", "html"):
+        try:
+            p = render.write_report(runs_root, ids,
+                                    Path(args.out) if args.out else None,
+                                    args.format)
+        except FileNotFoundError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        print(f"报告已生成: {p}")
+        return 0
+    rows = aggregate(runs_root, ids)
     print(json.dumps(rows, ensure_ascii=False, indent=2))
     return 0
 
@@ -399,7 +415,13 @@ def main(argv=None) -> int:
     s1.set_defaults(func=cmd_run_s1)
 
     rep = sub.add_parser("report")
-    rep.add_argument("--runs", default="data/runs")
+    rep.add_argument("--runs", default=None, help="runs 根目录（默认 data/runs）")
+    rep.add_argument("--run-ids", default=None,
+                     help="只报告这些 run_id（逗号分隔；单跑/本批数据出报告用）")
+    rep.add_argument("--out", default=None,
+                     help="输出文件（.md/.html；缺省 data/reports/report_<ts>.*）")
+    rep.add_argument("--format", choices=["json", "md", "html"], default=None,
+                     help="输出格式；缺省有 --out 按后缀，否则打印 JSON 聚合")
     rep.set_defaults(func=cmd_report)
 
     bl = sub.add_parser("baseline")

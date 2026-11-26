@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>Orca 性能测试报告 2026-11-26 14:44:43</title><style>
+body{font-family:"Segoe UI","Microsoft YaHei",sans-serif;max-width:1100px;
+margin:32px auto;padding:0 20px;color:#24292f;line-height:1.55}
+h1{font-size:24px;border-bottom:1px solid #d0d7de;padding-bottom:8px}
+h2{font-size:19px;margin-top:28px;border-bottom:1px solid #eaeef2;padding-bottom:4px}
+h3{font-size:15px;margin-top:20px}
+table{border-collapse:collapse;margin:8px 0;font-size:13px}
+th,td{border:1px solid #d0d7de;padding:5px 10px;text-align:left;vertical-align:top}
+th{background:#f6f8fa;font-weight:600}
+code{background:#f6f8fa;padding:1px 5px;border-radius:3px;font-size:12px}
+pre{background:#f6f8fa;border:1px solid #eaeef2;border-radius:5px;padding:10px;
+overflow-x:auto;font-size:12px;white-space:pre-wrap}
+.pass{color:#1a7f37;font-weight:600}
+.fail{color:#cf222e;font-weight:600}
+.muted{color:#57606a}
+.kv{display:flex;gap:24px;flex-wrap:wrap;margin:8px 0}
+.kv div{background:#f6f8fa;border-radius:5px;padding:6px 12px;font-size:13px}
+</style></head><body>
+<h1>Orca 性能测试报告</h1>
+<div class="kv"><div>生成时间：2026-11-26 14:44:43</div><div>执行机：pt_work_pc</div><div>run 数：1</div><div>PASS：<span class="pass">1</span> / FAIL：<span class="fail">0</span></div></div>
+<p class="muted">数据来源 data/runs/；数值均为原始值，本报告由 run.bat report 生成。</p>
+<h2>汇总</h2><table><thead><tr><th>run_id</th><th>场景/样本/缓存</th><th>耗时</th><th>状态</th><th>产物/说明</th></tr></thead><tbody>
+<tr><td><code>20261126-063305-9204565c</code></td><td>S4/M2_medium/hot</td><td>1513.5 ms</td><td><span class="pass">PASS</span></td><td>`M2_medium_143309_04565c.gcode` 10.9MB / 389738 运动段，结束标记 OK</td></tr>
+</tbody></table>
+<h2>聚合统计（同场景/样本/缓存分组）</h2><table><thead><tr><th>场景</th><th>样本</th><th>缓存</th><th>n</th><th>中位数</th><th>P90</th><th>CV</th><th>事件齐全</th></tr></thead><tbody>
+<tr><td>S4</td><td>M2_medium</td><td>hot</td><td>1</td><td>1513.5 ms</td><td>1513.5 ms</td><td>0.0%</td><td>是</td></tr>
+</tbody></table>
+<h2>20261126-063305-9204565c（<span class="pass">PASS</span>）</h2>
+<h3>元数据</h3><table><tbody>
+<tr><th>run_id</th><td>20261126-063305-9204565c</td></tr>
+<tr><th>场景 / 样本 / 缓存</th><td>S4 / M2_medium / hot</td></tr>
+<tr><th>设备 / 指纹</th><td>pt_work_pc / 86e3db935827892c</td></tr>
+<tr><th>系统</th><td>Windows-11-10.0.26200-SP0</td></tr>
+<tr><th>CPU / 内存</th><td>AMD Ryzen 7 H 260 w/ Radeon 780M Graphics / 31.3GB</td></tr>
+<tr><th>被测版本</th><td>—</td></tr>
+<tr><th>执行人</th><td>—</td></tr>
+<tr><th>重复序号</th><td>0</td></tr>
+</tbody></table>
+<h3>环境自检</h3><pre>[PASS] 环境自检
+  √ 桌面会话: 可交互（前台窗口与截屏可用）
+  √ 电源: 笔记本插电=True, 电量=100%
+  √ 可用内存: 6.4GB (阈值 3.0GB)
+  √ 磁盘剩余: 360.1GB @ . (阈值 20.0GB)
+  √ 权限级别: 标准用户（冷测 RAMMap / S7 帧率 PresentMon 需管理员终端）
+  √ Orca 残留进程: 无
+  √ 后台进程数: 377 个（记录在案，供漂移对比）</pre>
+<h3>计时事件</h3><table><thead><tr><th>事件</th><th>说明</th><th>t_perf(s)</th></tr></thead><tbody>
+<tr><td>start</td><td>export_dropdown out=M2_medium_143309_04565c.gcode</td><td>1263562.765</td></tr>
+<tr><td>end</td><td>unique_path_write_complete</td><td>1263564.279</td></tr>
+</tbody></table>
+<h3>结果指标</h3><table><tbody>
+<tr><th>out_path</th><td>D:\ruanjian\code\workCode\orca-performance-test\data\cache\products\run_20261126_143236\M2_medium_143309_04565c.gcode</td></tr>
+<tr><th>size_mb</th><td>10.9</td></tr>
+<tr><th>motion_segments</th><td>389738</td></tr>
+<tr><th>has_end_mark</th><td>True</td></tr>
+</tbody></table>
+</body></html>
