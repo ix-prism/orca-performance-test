@@ -39,6 +39,26 @@ def _coerce(v: str):
 
 
 
+
+def _effective_via(path, via: str) -> str:
+    """项目类 3MF（含 Metadata/project_settings.config）自动走 open_project。
+
+    裸 3MF（gen_samples 生成，只有 3D/3dmodel.model）走 import；
+    项目类 3MF 带打印机/工艺配置，必须「打开工程」否则口径丢失。
+    """
+    from pathlib import Path
+    import zipfile
+
+    try:
+        if via != "import" or Path(path).suffix.lower() != ".3mf":
+            return via
+        with zipfile.ZipFile(path) as z:
+            if "Metadata/project_settings.config" in z.namelist():
+                return "open_project"
+    except (OSError, zipfile.BadZipFile) as e:
+        print(f"  [warn] 3MF 类型探测失败，按 import 处理: {e}", file=sys.stderr)
+    return via
+
 def cmd_suite(args) -> int:
     """矩阵执行：多样本 × 多次重复（方案分层样本量入口）。
 
@@ -66,7 +86,34 @@ def cmd_suite(args) -> int:
 
     # 解析样本列表：[(name, path)]
     items: list[tuple[str, Path | None]] = []
-    if args.samples:
+    if args.case_set:
+        from orca_perf.config import get_export_cases
+        src, cases = get_export_cases()
+        if not src.exists():
+            print(f"用例集源目录不存在: {src}", file=sys.stderr)
+            return 2
+        if args.case_ids:
+            want = {x.strip() for x in args.case_ids.split(",") if x.strip()}
+            cases = [c for c in cases if c["id"] in want]
+        if args.case_filter:
+            kw = args.case_filter.lower()
+            cases = [c for c in cases
+                     if kw in (c.get("file") or "").lower()
+                     or kw in (c.get("printer") or "").lower()]
+        if not cases:
+            print("用例集过滤后为空（检查 --case-ids / --case-filter）", file=sys.stderr)
+            return 2
+        for c in cases:
+            p = src / c["file"]
+            if not p.exists():
+                print(f"用例 {c['id']} 文件缺失: {p}", file=sys.stderr)
+                return 2
+            actual = _sha256(p)
+            if actual != c["sha256"]:
+                print(f"用例 {c['id']} sha256 漂移，拒测: {c['file']}", file=sys.stderr)
+                return 3
+            items.append((c["id"], p))
+    elif args.samples:
         for sid in [x.strip() for x in args.samples.split(",") if x.strip()]:
             e = resolve_sample(sid)
             if e.path is None:
@@ -107,10 +154,21 @@ def cmd_suite(args) -> int:
                 lr = dapp.launch(s.exe_path, s.process_names)
                 try:
                     if scen in ("S3", "S4"):
-                        dapp.load_model(lr.pid, path, via=args.via)      # 预置（窗口外）
+                        via = _effective_via(path, args.via)
+                        print(f"  预置: 打开项目 {path.name}（via={via}）…", flush=True)
+                        res = dapp.load_model(lr.pid, path, via=via)     # 预置（窗口外）
+                        print(f"  预置: 加载完成 evidence={res['evidence']} "
+                              f"dialogs={res.get('project_dialogs', [])}", flush=True)
+                        prep = dapp.ensure_printer(lr.pid)               # 统一机型
+                        print(f"  预置: 打印机={prep['printer']} 工艺={prep['process']}"
+                              f"{'（已切换）' if prep['changed'] else ''} "
+                              f"二次弹窗={prep.get('dialogs', [])}", flush=True)
                         if scen == "S4":
+                            t_sl = _t.time()
                             dapp.trigger_slice(lr.pid)
-                            dapp.wait_slice_done(timeout_s=900)           # 预置（窗口外）
+                            print("  预置: 切片中（不计时）…", flush=True)
+                            dapp.wait_slice_done(timeout_s=600)           # 预置（窗口外）
+                            print(f"  预置: 切片完成 {_t.time()-t_sl:.1f}s", flush=True)
                     params = {"pid": lr.pid, "model": str(path), "sample": name,
                               "min_free_mem_gb": args.min_free_gb}
                     if scen == "S4":
@@ -204,11 +262,24 @@ def cmd_run(args) -> int:
             return 2
         lr = dapp.launch(s.exe_path, s.process_names)
         try:
+            via = _effective_via(model, args.via)
             if scen in ("S3", "S4"):
-                dapp.load_model(lr.pid, model, via=args.via)      # 预置（计时窗口外）
+                print(f"预置: 打开项目 {model.name}（via={via}）…", flush=True)
+                res = dapp.load_model(lr.pid, model, via=via)     # 预置（计时窗口外）
+                print(f"预置: 加载完成 evidence={res['evidence']} "
+                      f"dialogs={res.get('project_dialogs', [])}", flush=True)
+                prep = dapp.ensure_printer(lr.pid)                # 统一机型（项目类 3MF）
+                print(f"预置: 打印机={prep['printer']} 工艺={prep['process']}"
+                      f"{'（已切换）' if prep['changed'] else ''} "
+                      f"二次弹窗={prep.get('dialogs', [])}", flush=True)
                 if scen == "S4":
+                    t_sl = _t.time()
                     dapp.trigger_slice(lr.pid)
-                    dapp.wait_slice_done(timeout_s=900)           # 预置（计时窗口外）
+                    print("预置: 切片中（不计时）…", flush=True)
+                    dapp.wait_slice_done(timeout_s=600)           # 预置（计时窗口外）
+                    print(f"预置: 切片完成 {_t.time()-t_sl:.1f}s", flush=True)
+            else:
+                params["via"] = via
             params["pid"] = lr.pid
             o = eng.run_scenario(scen, cache, params=params)
         finally:
@@ -367,6 +438,12 @@ def main(argv=None) -> int:
     suite.add_argument("--gap", type=float, default=2.0, help="重复间间隔秒数")
     suite.add_argument("--cache", choices=["hot", "cold"], default="hot")
     suite.add_argument("--via", choices=["import", "open_project"], default="import")
+    suite.add_argument("--case-set", choices=["export"], default=None,
+                       help="按用例清单跑（export=config/export_cases.yaml，G-code 导出用例集）")
+    suite.add_argument("--case-ids", default=None,
+                       help="case-set 内只跑这些 ID（逗号分隔，如 GC001,GC002）")
+    suite.add_argument("--case-filter", default=None,
+                       help="case-set 内按来源机型/文件名子串过滤（如 Bambu 或 卡皮巴拉）")
     suite.add_argument("--out-dir", default=None, help="S4 产物目录（默认 data/cache/products/suite_<ts>）")
     suite.add_argument("--min-free-gb", type=float, default=8.0)
     suite.add_argument("--device", default="")

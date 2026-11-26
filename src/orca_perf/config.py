@@ -158,3 +158,13 @@ def scenario_four_elements(scenario_id: str):
         evidence=fe["evidence"],
         timeout_s=int(fe["timeout_s"]),
     )
+
+def get_export_cases() -> tuple[Path, list[dict]]:
+    """G-code 导出用例集（config/export_cases.yaml）：返回 (源目录, 用例列表)。
+
+    用例字段：id/file/size_mb/sha256/printer/plates；由
+    scripts/gen_export_cases.py 扫描生成，sha256 用于每轮防漂移校验。
+    """
+    data = _load_yaml(CONFIG_DIR / "export_cases.yaml")
+    src = Path(os.path.expandvars(data.get("source_dir", "")))
+    return src, list(data.get("cases") or [])

@@ -1,0 +1,604 @@
+source_dir: D:/模型/gcode导出模型/Models
+generated: '2026-11-26 16:09:11'
+note: G-code 导出用例集：suite --scenario S4 --case-set export 使用；Bambu 等项目由预置自动切到 Snapmaker U1 + 0.20mm Standard
+cases:
+- id: GC001
+  file: 04.NOZZLE_WinterHaven_4Colors.3mf
+  size_mb: 8.1
+  sha256: bd22f3c07520067c71f323154b98ade2a3a30167b87ecb08fb6c01df7acab9aa
+  printer: Snapmaker U1
+  plates: 2
+- id: GC002
+  file: 06：小鸡（正黄+宁美棕色+白+星空蓝）.3mf
+  size_mb: 118.7
+  sha256: 460d80d9a4e10cabfee73df6356c8eeaa51d2adfe8c8d20a984c7d48f3c2b756
+  printer: Snapmaker U1
+  plates: 1
+- id: GC003
+  file: 1-头.3mf
+  size_mb: 14.1
+  sha256: 890f878649dc31318ae0170656577b884a1bdcf4df9fe0e8060ad270523cd943
+  printer: Bambu Lab A1
+  plates: 3
+- id: GC004
+  file: 10_Harry+Potters+Eule_Bambu-P1S.3mf
+  size_mb: 25.8
+  sha256: 44a99f895a030c4b51e904648ee6de70e7c101a8d3af700414952d0df25d7996
+  printer: Bambu Lab P1S
+  plates: 1
+- id: GC005
+  file: 14.九头海德拉+Hydra高度120mm.3mf
+  size_mb: 27.3
+  sha256: eed0dd9504e043747e4d102e2b95013848bd7923dc7956848199b580b012b5e9
+  printer: Bambu Lab A1
+  plates: 1
+- id: GC006
+  file: 150满盘.3mf
+  size_mb: 2.6
+  sha256: 71b0d54625a9e88e651090c6a06a71f0ba876fc71aaf22bd2e8aaed04f7eefe1
+  printer: Bambu Lab X2D
+  plates: 1
+- id: GC007
+  file: 24-12：翼龙（精亮紫色+宁美燕麦色+黒色+白色-2.3mf
+  size_mb: 307.9
+  sha256: 67ed33c0ec86951ce22cc9829553f65ac17c060074a369115a86ea54a2ef3322
+  printer: Snapmaker U1
+  plates: 3
+- id: GC008
+  file: 24-12：翼龙（精亮紫色+宁美燕麦色+黒色+白色.3mf
+  size_mb: 10.7
+  sha256: f779721afced3c9240a8f627d719e71df69d2880ed04fe9880d1edc060093ce2
+  printer: Snapmaker U1
+  plates: 3
+- id: GC009
+  file: 24-1：树懒（咖啡+宁美棕+白+黒）.3mf
+  size_mb: 243.1
+  sha256: b967437e262b16be00ade1a8420d9dc87008a236a62c7da85b7bb0ef0b94d754
+  printer: Snapmaker U1
+  plates: 2
+- id: GC010
+  file: 25cm+Vortex(1).3mf
+  size_mb: 1.0
+  sha256: d5a4080de9538f79ffcb09c98dd6676f91de163b16eb4122e3de1c562fa49e4f
+  printer: Snapmaker U1
+  plates: 1
+- id: GC011
+  file: 3.3mf
+  size_mb: 3.6
+  sha256: 26cb1f514e95e1172dfe81c291fc998fa78e7a0ba6239df9cf48421a13b76592
+  printer: Bambu Lab P2S
+  plates: 1
+- id: GC012
+  file: 8：卡皮巴拉（咖啡+燕麦+黒+白）.3mf
+  size_mb: 457.4
+  sha256: 6bdb6c0cf9a51c6cce7abe1f8eeb672276c92fb03d3fc2f1b8c2eb37a4ddb5e3
+  printer: Snapmaker U1
+  plates: 1
+- id: GC013
+  file: 9533e698fedf405dcfcd6376cf73c7fd.3mf
+  size_mb: 21.8
+  sha256: 9de2ffb2d537539e9cde5700ca41dfd503445944259abf556de7bb8ad36ab1cd
+  printer: Bambu Lab P1S
+  plates: 1
+- id: GC014
+  file: Agannazar.3mf
+  size_mb: 20.6
+  sha256: f3f04b58f1feb7bbea9021d95ec9c6f414f03c8f252c6745b6d9bc6b10f27603
+  printer: Snapmaker U1
+  plates: 1
+- id: GC015
+  file: ancient19v2.3mf
+  size_mb: 20.8
+  sha256: 0fdada683360c674dc3675479eb9171555d226bcc99be3e867d8a06b72bd8d0d
+  printer: Bambu Lab A1 mini
+  plates: 1
+- id: GC016
+  file: Bug Out Beetle (U1).3mf
+  size_mb: 3.9
+  sha256: 4130ed8cef33d38f52d14c412e89ee0436a7942099becaf8e71e356e130ea5ac
+  printer: Snapmaker U1
+  plates: 2
+- id: GC017
+  file: Castle+Remix+v2.2.3mf
+  size_mb: 4.0
+  sha256: 2126df7512d2fefe8b7c7cc63db37312415837a870b0d0c1d9538f1ee92be36c
+  printer: Bambu Lab P1S
+  plates: 1
+- id: GC018
+  file: Courage_Halloween_Figurine_-_Whimsical_Cartoon_U1.3mf
+  size_mb: 6.2
+  sha256: 7b0b78d95cc9428f87e682e9ef6bf317434aa10c8b74044155149ea60f291a9f
+  printer: Snapmaker U1
+  plates: 1
+- id: GC019
+  file: cute-pug-ice-cream-pints-holder-snapmaker-u1.3mf
+  size_mb: 0.7
+  sha256: 43af4e9e51e641c156507e21b625197e281388029fa5f2d0904efe1deadc7f66
+  printer: Snapmaker U1
+  plates: 1
+- id: GC020
+  file: CuteBabyDragon_V1.3mf
+  size_mb: 2.9
+  sha256: c84e5edaf36cacf045ab88ea03fbeb095b02bae15caedf6132efbe2b9fa4e1a8
+  printer: Snapmaker U1
+  plates: 1
+- id: GC021
+  file: Fenrir.3mf
+  size_mb: 29.9
+  sha256: 9c87e3e01c6e972b072fa8693fc42b7fa38859a8279be866fe570fb7cdf5df88
+  printer: Bambu Lab A1
+  plates: 1
+- id: GC022
+  file: Flexi Factory Cyber Fish.3mf
+  size_mb: 6.4
+  sha256: d94ab90c047b98bba9f86e0bae3524da10364268206a7ff0ffb643b10384ee14
+  printer: Bambu Lab X1 Carbon
+  plates: 1
+- id: GC023
+  file: gengar+v3+bambu.3mf
+  size_mb: 19.8
+  sha256: ce30b4e07fb318f368c33737c863b1312d99e8b2adea53ca8cd8b3b06b7358cc
+  printer: Bambu Lab A1 mini
+  plates: 1
+- id: GC024
+  file: Gingerbread House 4 colors.3mf
+  size_mb: 64.8
+  sha256: 51d5dcb2b4d61395b9008ea397f1c12bb7a76845bf26b064d5bb4c4f2c559560
+  printer: Snapmaker U1
+  plates: 4
+- id: GC025
+  file: Gnome_Tulpe_V1.3mf
+  size_mb: 33.7
+  sha256: eb552b4de5c22778cf5542e587f2f8938d80e8ed7288f1737d1685666b575831
+  printer: Snapmaker U1
+  plates: 1
+- id: GC026
+  file: Grand Piano Kit Card multicolor - Snapmaker.3mf
+  size_mb: 0.4
+  sha256: 04ea85847387ef24c495e6df9c67a6c2c377e42326c3bbe2d50ff381c1b9f3f5
+  printer: Snapmaker U1
+  plates: 1
+- id: GC027
+  file: Halloween Pumpkin Warrior Mech0.2mmu1.3mf
+  size_mb: 13.7
+  sha256: f710dbd911c38f2adadbe9c24fd7dc316b52bbb2d8ca24b30e6a7d91b60574d4
+  printer: Snapmaker U1
+  plates: 4
+- id: GC028
+  file: Hase_beist_in_Karotte_Multicolor.3mf
+  size_mb: 7.4
+  sha256: 95d8f1c716f55feb836721925c2305a09dfb5197f4e37822a1ea2d2241acf749
+  printer: Snapmaker U1
+  plates: 1
+- id: GC029
+  file: Hello2Color-3(1).3mf
+  size_mb: 0.3
+  sha256: 907e906c50dfcb59dbf6faa44ecb9012008fbab75ea3a6086f9617d1f7481daa
+  printer: Snapmaker U1
+  plates: 1
+- id: GC030
+  file: ixpatch_rathalos_1_color.3mf
+  size_mb: 9.4
+  sha256: 1984be65059de1d938a7b081c27ea10884c6b69e9c06a77f8c165dc8270bd676
+  printer: Bambu Lab X1 Carbon
+  plates: 1
+- id: GC031
+  file: JellyCat_Zimtschnecke-v2.3mf
+  size_mb: 5.6
+  sha256: dc38f594847d07a653c89961a9336efee679abeb8696b844708fd02f50415b22
+  printer: Snapmaker U1
+  plates: 1
+- id: GC032
+  file: KatzeMitKürbis.3mf
+  size_mb: 3.0
+  sha256: 64c92b3db50977962ba45fa03436edce9556770001094f702a0a9a905b2073ed
+  printer: Snapmaker U1
+  plates: 1
+- id: GC033
+  file: LHP Farbe - Snapmaker U1.3mf
+  size_mb: 16.8
+  sha256: b22f6ebbc092beb5b9e4811a83f0854cc7380f913779e47e6f71393145644b0a
+  printer: Snapmaker U1
+  plates: 1
+- id: GC034
+  file: Lion Dance Kid with Glasses by rehuxuegao.3mf
+  size_mb: 18.3
+  sha256: 86d38e4d5c075607fbdaa23828651e331bab6cfd4e72b251042081b1cd1dcae3
+  printer: Snapmaker U1
+  plates: 1
+- id: GC035
+  file: little sheep_4color_1plate_PLA_20260920_U1.3mf
+  size_mb: 4.7
+  sha256: 1f3c8756158f9d7d3ea3490d282549724497defe30e79649a54e2098e6f60b4c
+  printer: Snapmaker U1
+  plates: 1
+- id: GC036
+  file: MajorasMask_9Color_SingleAMS.3mf
+  size_mb: 15.6
+  sha256: 163672e940e14447d1b82dcb4445e0cb0fe90064516e8900ebacc8b5d89ae3de
+  printer: Bambu Lab P1S
+  plates: 5
+- id: GC037
+  file: MAJORASMASK_FULLCOLOUR_Makerworld.3mf
+  size_mb: 25.2
+  sha256: dfe9fe8b13819f6b7c4ccd296eb42edcbd29843816fb81e50587647aac6f3c27
+  printer: Snapmaker U1
+  plates: 2
+- id: GC038
+  file: Mecha T-Rex by Melting Point.3mf
+  size_mb: 20.8
+  sha256: e3834db66a2b158bdfeb271427372e6876f96a8c1d9a3151e6ad4d0ce64c65da
+  printer: Snapmaker U1
+  plates: 3
+- id: GC039
+  file: mecha.3mf
+  size_mb: 5.3
+  sha256: fc5aa71cba62d436611da8e7bbdd82dc433dd5259f1a36aa11b2845d14dd42c0
+  printer: Bambu Lab X1 Carbon
+  plates: 1
+- id: GC040
+  file: Moon+Rocket+Lamp+60%.3mf
+  size_mb: 6.5
+  sha256: b3ffa20f78589e74ef4021269fafa7021a39bd1f9c66ebd6ef6fcd03d389fe96
+  printer: Bambu Lab H2D
+  plates: 5
+- id: GC041
+  file: mw-浴室小鸭冰箱贴.3mf
+  size_mb: 3.7
+  sha256: fd16f23b6b7d25116c6903471cd06fa0ec9bfb4dfeaa04d42f5f57fb08d32447
+  printer: Bambu Lab A1
+  plates: 8
+- id: GC042
+  file: Orange Monster Treat Bowl_Snap_V2.3mf
+  size_mb: 1.5
+  sha256: ed655943bcce2a5af4b446fd8e7bebdb75f0f559d03c57fd491c8f50d474996d
+  printer: Snapmaker U1
+  plates: 1
+- id: GC043
+  file: owl tealight holder 1_so.3mf
+  size_mb: 29.1
+  sha256: 796729b1e03fa1a0574df582e249a45a6b2f6959a1fe72289a67362cbedd1413
+  printer: Snapmaker U1
+  plates: 1
+- id: GC044
+  file: Panda_3color_20260924_U1.3mf
+  size_mb: 3.0
+  sha256: fffc4261b29e9d1b3b31b8b0e8525dc187d32a3e45bee862c1c7da1e8ba330db
+  printer: Snapmaker U1
+  plates: 1
+- id: GC045
+  file: reindeerMultiColorSnap2.3mf
+  size_mb: 6.7
+  sha256: 44328558539a332c90e4c482dd21c7cfa1a873702a4fb1c66d9fee4b8712912a
+  printer: Snapmaker U1
+  plates: 1
+- id: GC046
+  file: Scoop Snapmaker single colour 0.20.3mf
+  size_mb: 0.2
+  sha256: b1c3e0ba3e0360ec4a8878fd8dc6f622c86c55081fec2de273b8db314fe863fe
+  printer: Snapmaker U1
+  plates: 1
+- id: GC047
+  file: Sentinel_Headphone_Holder_LED001.3mf
+  size_mb: 28.9
+  sha256: 4aaef35586986cf5c041c59201a3aaeecfbc27d0835ff5c5bf7cafa444a01412
+  printer: Bambu Lab H2C
+  plates: 2
+- id: GC048
+  file: Snapmaker FRIED EGG PAN push Fidget Toy.3mf
+  size_mb: 3.7
+  sha256: dc9b2456be74df8b8920e0603fa15d6b6694af4619f4ed092945d8a2572d2714
+  printer: Snapmaker U1
+  plates: 3
+- id: GC049
+  file: Snapmaker U1 Maintenance Toolbox Remixed by 3DRC_GRAPIX.3mf
+  size_mb: 6.5
+  sha256: 0369c8105e42e90322c9de193a36ff2e76dd9b378bbf19cc3a94831c41023d42
+  printer: Snapmaker U1
+  plates: 6
+- id: GC050
+  file: snapmaker_Pumpkin_Vampire_Bust.3mf
+  size_mb: 13.3
+  sha256: d72dce1944fdb55ada276d87916ed8e0d17f4f74e70cf250063fa6e6770f15fa
+  printer: Snapmaker U1
+  plates: 1
+- id: GC051
+  file: Snapmaker_Skull+Goth+for+Pencils_.3mf
+  size_mb: 35.5
+  sha256: d13bd33dc4def8a1e2065337d119fa3b9167061a9c3cde9c027c6a4995b9ef61
+  printer: Snapmaker U1
+  plates: 1
+- id: GC052
+  file: Snow+Leopard+Bambu.3mf
+  size_mb: 32.5
+  sha256: dd5367a5792236ab3ae904a05a49fffe9324b0583d9f25c932e8ab6bbdfa9d13
+  printer: Bambu Lab H2C
+  plates: 1
+- id: GC053
+  file: snowman tray snap.3mf
+  size_mb: 2.6
+  sha256: 6335b22fce219ba75c249e43f184ed0ac8c10dbbe34b3021c5017eea78418dd8
+  printer: Snapmaker U1
+  plates: 1
+- id: GC054
+  file: SP邪恶猫猫·万圣节南瓜储物罐.3mf
+  size_mb: 2.8
+  sha256: fce4feb705697e56b23bb8bceb0ebaae040a030b70459a73f34a6dd6bde62c13
+  printer: Snapmaker U1
+  plates: 6
+- id: GC055
+  file: Squishy Santa_Snap.3mf
+  size_mb: 3.1
+  sha256: f5bece96399a4b2725e1004212b788761ca3b1cce3a5717bddaeb5cb8cd9b00c
+  printer: Snapmaker U1
+  plates: 1
+- id: GC056
+  file: Studdy_Buddy_Basic_Snap.3mf
+  size_mb: 7.2
+  sha256: 6f04c370dbccb2cd4ebf4709342fd05e52067510f87ca750424f9774a4bb325a
+  printer: Snapmaker U1
+  plates: 1
+- id: GC057
+  file: SwanVase.3mf
+  size_mb: 26.5
+  sha256: 5978b956572eddd46fcfcb7fe43ecd90e93ced67847ae7e2338bd8626ecde8d8
+  printer: Bambu Lab X2D
+  plates: 1
+- id: GC058
+  file: U1猫粮罐.3mf
+  size_mb: 0.6
+  sha256: a7a83214cdc98e12c0eb4e4391baa063ca8e90f5eab3b4effecd7acdd2086e6e
+  printer: Snapmaker U1
+  plates: 4
+- id: GC059
+  file: Vase 008_Snapmaker.3mf
+  size_mb: 7.9
+  sha256: ce5a4fe30583003aa20c524dbf0fcd39e76b18536245136a5e6ba1dfb11b8152
+  printer: Snapmaker U1
+  plates: 2
+- id: GC060
+  file: Vase_Tornado_vase_mode_80%.3mf
+  size_mb: 1.6
+  sha256: f51222370229ce12b3795fdb77c845fd0c27e65452429d3a94aed90fe3b5ec21
+  printer: Snapmaker U1
+  plates: 1
+- id: GC061
+  file: WinterDrake.3mf
+  size_mb: 15.4
+  sha256: 2a1a83a534cc369b72868400a26e8ac62d3f92510be78c5a4cc2e46c892c47e2
+  printer: Bambu Lab A1
+  plates: 1
+- id: GC062
+  file: 【蓝调小喵】灵狐面kz.3mf
+  size_mb: 21.2
+  sha256: d6624c55aa47ff82d4df5cdbd3913a236874239730c36b43c468f6453dbf25fa
+  printer: Snapmaker U1
+  plates: 1
+- id: GC063
+  file: 丝翼海翼混血ds放大.3mf
+  size_mb: 11.6
+  sha256: 0bbd2eac0347d339500d370b4b40c3d750b4fc98206fdb2faf1353a97e359298
+  printer: Bambu Lab P1S
+  plates: 2
+- id: GC064
+  file: 小天坛2.3mf
+  size_mb: 7.3
+  sha256: ca2de7472319c867f07c73719634623202e4565c5a81ec7204d43b4e56f14923
+  printer: Snapmaker U1
+  plates: 2
+- id: GC065
+  file: 小蛋糕合集（带水果）上传版本.3mf
+  size_mb: 12.1
+  sha256: 81fa0397f5768ab2c66437de4b5770c67f69d8d6b52d0c230261c7ea1addc570
+  printer: Bambu Lab A1
+  plates: 5
+- id: GC066
+  file: 展翅的海德薇-零件分件翅膀一体版(A1及以上机型可打）-S号（翼展240mm）（小型推荐）.3mf
+  size_mb: 11.2
+  sha256: d6070569690983018f8dd9c4fff369ee2c3f70a36e2f2a7856f5bf7194eb730e
+  printer: Bambu Lab A1
+  plates: 5
+- id: GC067
+  file: 工艺测试-多色一锅.3mf
+  size_mb: 16.3
+  sha256: c9d3047057e2feeebe3e0b09f4eba377d3cb879648243b19511a6787945acb46
+  printer: Snapmaker U1
+  plates: 1
+- id: GC068
+  file: 张牙舞爪龙拆拆【项目】.3mf
+  size_mb: 5.2
+  sha256: 21857d410fb127c44cd9ad9503ab19612eb86f28db68533f87da3728978773c7
+  printer: Snapmaker U1
+  plates: 1
+- id: GC069
+  file: 微缩雪山+U1.3mf
+  size_mb: 12.5
+  sha256: a4f1f04fd13350e9e634deeebbc95bc2edad5dc677fbaed325ab79bc7223aaab
+  printer: Snapmaker U1
+  plates: 1
+- id: GC070
+  file: 憨憨【混色项目】U1.3mf
+  size_mb: 6.0
+  sha256: c45097f60cbb6882a5a7fa47da6de1e56e97bb734339d7bf06c9a65e8f5af280
+  printer: Snapmaker U1
+  plates: 1
+- id: GC071
+  file: 托雷特.3mf
+  size_mb: 14.2
+  sha256: 2785418e6f5c48eb004d7e3274d126ee4ab6e4e9472d7e2e5f96b45327877a58
+  printer: Snapmaker U1
+  plates: 19
+- id: GC072
+  file: 新天鹅堡 【项目】.3mf
+  size_mb: 7.4
+  sha256: 2632ee0a360c07fca21a006dfde7fdf086e0218715c141811a83f578f97c7cae
+  printer: Snapmaker U1
+  plates: 1
+- id: GC073
+  file: 星际飞船.3mf
+  size_mb: 20.1
+  sha256: 9a86b9da725eabdb4f7ce10f34400ecef8de68cdd150fab8a58690804bbfc8ab
+  printer: Bambu Lab P1S
+  plates: 18
+- id: GC074
+  file: 暴鲤龙.3mf
+  size_mb: 34.5
+  sha256: d6be398a1decfa28fc2661a26e66d738aafe33c7bd5779ee4d634f086b05d913
+  printer: Bambu Lab X1 Carbon
+  plates: 1
+- id: GC075
+  file: 月兔邮局_R9_U1_PLA_三盘_火箭分色修复.3mf
+  size_mb: 30.9
+  sha256: 398ab3c823fdb88c42e76423c5d2ca524477ee0c291fb3b329f5962db5f9f2d7
+  printer: Snapmaker U1
+  plates: 3
+- id: GC076
+  file: 机械螃蟹.3mf
+  size_mb: 11.4
+  sha256: 47c3844a2b16f5a1f43f231f1bb5f264f382cc1b5f363a16bc96f52fd8860a88
+  printer: Snapmaker test
+  plates: 2
+- id: GC077
+  file: 机械设计比萨斜塔（44‘45’100）.3mf
+  size_mb: 4.5
+  sha256: 8c9e7a3564acf2b74efc180d2833422285933ce9cca51b91778453f352d85e0c
+  printer: Bambu Lab A1 mini
+  plates: 1
+- id: GC078
+  file: 标准版U1.3mf
+  size_mb: 5.3
+  sha256: 641d06a0a497dd69a1e454798d787d66475d485fe316999347b67fa2fefcc37c
+  printer: Snapmaker U1
+  plates: 1
+- id: GC079
+  file: 死侍皮卡丘.3mf
+  size_mb: 29.6
+  sha256: 7fe0757028c5a126eaba67cacb72283405eb2ba873c5ae10addcd3ee27eb6171
+  printer: Bambu Lab A1
+  plates: 1
+- id: GC080
+  file: 毒液+蜘蛛侠.3mf
+  size_mb: 11.9
+  sha256: a21ef4078fd827ad2d79143d88598308a0e9746faffe88bd63258ec16cbe0761
+  printer: Bambu Lab P1S
+  plates: 1
+- id: GC081
+  file: 洛可可贝壳收纳1.3mf
+  size_mb: 22.2
+  sha256: a9cd5cbbc7f0b5b11fac303f18c1da4104071eee530b4f504bdc388c856f73e0
+  printer: Bambu Lab P1S
+  plates: 1
+- id: GC082
+  file: 海洋主题容器90x130x76mm.3mf
+  size_mb: 2.3
+  sha256: 48ee6bf250659232be5c9bcce96e050d867982db06cfc29456f268269d059036
+  printer: Bambu Lab P1S
+  plates: 1
+- id: GC083
+  file: 海洋高奢笔筒.3mf
+  size_mb: 22.4
+  sha256: b848681ad7e603a25763673440f5b8ff8641914c67913e758bade0469d849288
+  printer: Bambu Lab P1S
+  plates: 1
+- id: GC084
+  file: 烈马4 多色版 - 副本1.3mf
+  size_mb: 1.7
+  sha256: 6e71d7cafb22be9382a72e6d4e40d65e0066ac107ab269338677d4045910559a
+  printer: Snapmaker U1
+  plates: 4
+- id: GC085
+  file: 猫头鹰.3mf
+  size_mb: 16.8
+  sha256: 80d8635a5f45246caf953a66c6c7da3fb147e857824244b2960287acfb7d677a
+  printer: Snapmaker U1
+  plates: 1
+- id: GC086
+  file: 盖瑞风车SM.3mf
+  size_mb: 43.9
+  sha256: b9ce60711c1baf1daefe951d0fb281265de16e1777569b95a329a3d2128016a4
+  printer: Snapmaker U1
+  plates: 7
+- id: GC087
+  file: 索尼克.3mf
+  size_mb: 7.2
+  sha256: d2037c204e7f17d60fdf31d41334a59a738e6a61ba2d13256285850f073d7498
+  printer: Bambu Lab X1 Carbon
+  plates: 1
+- id: GC088
+  file: 置物架snapmaker.3mf
+  size_mb: 0.8
+  sha256: 175733e827ce3bf97040f546271b6be7ece21f5e97cc73d1907f8ce2768c83fd
+  printer: Snapmaker U1
+  plates: 5
+- id: GC089
+  file: 老鼠奶酪笔筒多色U1.3mf
+  size_mb: 1.9
+  sha256: 9a25dcca0a7ea220c956d336f84f773a05139f1fd7a4f4f7a1c62a11f5054528
+  printer: Snapmaker U1
+  plates: 1
+- id: GC090
+  file: 臭鼬-臭老六【多色项目】H2C.3mf
+  size_mb: 8.2
+  sha256: a0fa81f0a0b4a9acc2f12a731a75aaafc62d689d10beb6c433f7650732d39a97
+  printer: Bambu Lab H2C
+  plates: 1
+- id: GC091
+  file: 钉子坐骑 多色U1.3mf
+  size_mb: 5.5
+  sha256: b3301886cf3d0ae7106c5894ec92a8363cc9acce56c1059cc55f2bd978293bf3
+  printer: Snapmaker U1
+  plates: 4
+- id: GC092
+  file: 铰接式奇幻龙.3mf
+  size_mb: 29.8
+  sha256: ef398caf04a44af3ba44fa85c1d678aff80000f605b3b017e7b2a431a57cf984
+  printer: Bambu Lab A1 mini
+  plates: 1
+- id: GC093
+  file: 锦羽鸳鸯_200mm_PETG_一体.3mf
+  size_mb: 9.1
+  sha256: 53f9c5f9956081c4d95d3978ce347a25642791b431d2e69a3378fba1ef718b99
+  printer: Snapmaker U1
+  plates: 1
+- id: GC094
+  file: 雕花收纳罐.3mf
+  size_mb: 27.2
+  sha256: fbf016a52e6d091b7357b9651c8c502166ff9b41da88319e4734055799fe24fc
+  printer: Snapmaker U1
+  plates: 1
+- id: GC095
+  file: 霜花龙.3mf
+  size_mb: 10.4
+  sha256: 6dd6a5afd795b3e6532787f238d624c136da36b8c5538d48b81a0f87038fc831
+  printer: Bambu Lab X1 Carbon
+  plates: 1
+- id: GC096
+  file: 青年龙拆拆【多色项目】U1.3mf
+  size_mb: 6.1
+  sha256: e50715c25cfaddd7d80fe1215cd18b567b5898d3ed0715bfce8808a537df3803
+  printer: Snapmaker U1
+  plates: 1
+- id: GC097
+  file: 青花瓷笔筒.3mf
+  size_mb: 8.3
+  sha256: 4a84ac8622d1fd0f62bdaf6d79f5db80a3981224201ded2c455d86b9ac1ca7aa
+  printer: Snapmaker U1
+  plates: 1
+- id: GC098
+  file: 飞船-snap-上传.3mf
+  size_mb: 18.8
+  sha256: 83fc6437f48bae8e8f58609ee43037e34ed896cabc6a39a75ae8f688a1ca44d9
+  printer: Snapmaker U1
+  plates: 9
+- id: GC099
+  file: 鹦鹉龙【单色项目】X2D.3mf
+  size_mb: 9.0
+  sha256: 7e15d1f74a809477cdf4390834bc6c3f5efdc4d0b03dc7b59935ba6b84ece738
+  printer: Bambu Lab X2D
+  plates: 1
+- id: GC100
+  file: 龙猫车喂食盆-U1(1).3mf
+  size_mb: 3.6
+  sha256: c5d140a929982d25ef43a3419306124e5cdb3f630f506d364c8c2d67a5d2a516
+  printer: Snapmaker U1
+  plates: 2

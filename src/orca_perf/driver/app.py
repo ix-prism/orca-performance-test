@@ -243,6 +243,22 @@ def dismiss_startup_dialogs(pid: int, wait_s: int = 25) -> list[str]:
 
 
 
+def _main_window(conn):
+    """主窗 spec：优先 class=wxWindowNR 且标题以 ' - Snapmaker Orca' 结尾。
+
+    打开项目时弹窗标题也含 Snapmaker Orca，宽匹配 title_re 会 ElementAmbiguous
+    （弹窗销毁瞬间同样命中）——必须用类 + 后缀精确识别。
+    """
+    for w in conn.windows():
+        try:
+            if (w.class_name() == "wxWindowNR"
+                    and (w.window_text() or "").endswith("- Snapmaker Orca")):
+                return w
+        except Exception:
+            continue
+    return conn.window(title_re=".*Snapmaker Orca.*")
+
+
 def _focus_main(conn):
     """取得主窗口并确保获得前台（Windows 前台锁定策略的稳健处理）。
 
@@ -251,7 +267,7 @@ def _focus_main(conn):
     """
     import ctypes
     import time as _t
-    main = conn.window(title_re=".*Snapmaker Orca.*")
+    main = _main_window(conn)
     try:
         main.set_focus()
     except Exception:
@@ -288,10 +304,34 @@ def _focus_main(conn):
     _t.sleep(0.15)
     return main
 
+def _main_window_title(conn) -> str:
+    """主窗标题：按 class=wxWindowNR 且以 ' - Snapmaker Orca' 结尾识别。
+
+    打开项目时弹窗标题（如「Snapmaker Orca 信息」）也匹配 .*Snapmaker Orca.*，
+    直接用主窗 spec 的 window_text() 会 ElementAmbiguousError（实测卡住项目打开）。
+    """
+    try:
+        for w in conn.windows():
+            try:
+                t = w.window_text() or ""
+                if w.class_name() == "wxWindowNR" and t.endswith("- Snapmaker Orca"):
+                    return t
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return ""
+
+
 def _dialog_by_title(conn, keyword: str, timeout_s: float = 30):
+    """按标题关键词查找对话框；timeout_s=0 表示立即快照一次（不等待）。
+
+    注意：必须先枚举再判超时——while 条件先判会让 timeout_s=0 时一次都不查，
+    导致"弹窗处理/对话框已关闭"判断静默失效（2026-11-26 实测踩坑）。
+    """
     import time as _t
-    deadline = _t.perf_counter() + timeout_s
-    while _t.perf_counter() < deadline:
+    deadline = _t.perf_counter() + max(0.0, timeout_s)
+    while True:
         try:
             for w in conn.windows():
                 try:
@@ -301,8 +341,9 @@ def _dialog_by_title(conn, keyword: str, timeout_s: float = 30):
                     continue
         except Exception:
             pass
+        if _t.perf_counter() >= deadline:
+            return None
         _t.sleep(0.4)
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -349,17 +390,46 @@ def confirm_step_import_dialog(conn, timeout_s: float = 4.0,
     return "stuck"
 
 
+def _handle_project_dialogs(conn, handled: list[str]) -> None:
+    """打开项目后的确认类弹窗：配置迁移信息框 / 自定义预设框。
+
+    实测（2026-11-26）：两者标题为「Snapmaker Orca 信息」「自定义的预设」，
+    正文在自绘 htmlWindow（UIA 无文本），按钮是 wxWindowNR「确认」；
+    不处理会永久阻塞加载（Bambu 项目必现）。已处理过的标题不重复点。
+    """
+    for kw, accept in (("Snapmaker Orca 信息", ("确认", "确定", "OK")),
+                       ("自定义的预设", ("确认", "确定", "OK")),
+                       # 切换打印机/工艺时问是否保存旧预设修改——不保存，丢弃即可
+                       ("放弃或保留更改", ("放弃", "Discard"))):
+        dlg = _dialog_by_title(conn, kw, timeout_s=0)
+        if dlg is None:
+            continue
+        try:
+            btn = next((c for c in dlg.descendants()
+                        if (c.window_text() or "").strip() in accept), None)
+            if btn is not None:
+                btn.click_input()
+                handled.append(kw)
+        except Exception:
+            continue
+
+
 def load_model(pid: int, model_path: Path, via: str = "import",
                progress_words: list[str] | None = None,
-               grace_s: float = 12.0) -> dict:
+               grace_s: float | None = None) -> dict:
     """S2：加载模型。via=import（Ctrl+I）| open_project（Ctrl+O，3MF）。
 
     四要素：start = 点击"打开(O)"时刻；end = 进度弹窗"载入中/加载文件"消失
     （OCR，精度 ±0.25s）；无进度弹窗时以标题变化或 grace 兜底，证据类型入返回值。
-    STEP 导入的网格化参数框在该窗口内自动确认并记 step_param_dialog。
+    STEP 导入的网格化参数框在该窗口内自动确认并记 step_param_dialog；
+    打开项目时的配置迁移/自定义预设确认框自动处理并记 project_dialogs。
+    open_project 的 grace 取 90s：大项目加载 + 两个确认框会超过导入的 12s。
     """
     import time as _t
     import pywinauto.keyboard as kb
+
+    if grace_s is None:
+        grace_s = 90.0 if via == "open_project" else 12.0
 
     from orca_perf.config import get_settings
     from orca_perf.driver import ocr
@@ -372,7 +442,7 @@ def load_model(pid: int, model_path: Path, via: str = "import",
     conn = _connect(pid)
     main = _focus_main(conn)
     _t.sleep(0.3)
-    title_before = main.window_text()
+    title_before = _main_window_title(conn)
 
     # 快捷键重试：同进程脚本内连续启停实例时，首次按键可能落在已退出的旧焦点上
     dlg = None
@@ -418,9 +488,13 @@ def load_model(pid: int, model_path: Path, via: str = "import",
 
     evidence = ""
     t_end = None
+    project_dialogs: list[str] = []
     deadline = t_start + grace_s
     seen_progress = False
     while _t.perf_counter() < deadline:
+        # 项目确认弹窗先把键处理掉（否则进度窗/标题永远不会变化）
+        if via == "open_project":
+            _handle_project_dialogs(conn, project_dialogs)
         if not seen_progress:
             try:
                 ocr.wait_appear(words, timeout_s=2.0, poll_s=0.2)
@@ -430,7 +504,7 @@ def load_model(pid: int, model_path: Path, via: str = "import",
                 break
             except TimeoutError_:
                 pass
-        if via == "open_project" and main.window_text() != title_before:
+        if via == "open_project" and _main_window_title(conn) != title_before:
             t_end = _t.perf_counter()
             evidence = "title_changed"
             break
@@ -442,7 +516,8 @@ def load_model(pid: int, model_path: Path, via: str = "import",
             "evidence": evidence, "progress_seen": seen_progress,
             "step_param_dialog": step_dialog,
             "step_dialog_ms": step_dialog_ms,
-            "title_before": title_before, "title_after": main.window_text()}
+            "project_dialogs": project_dialogs,
+            "title_before": title_before, "title_after": _main_window_title(conn)}
 
 
 def trigger_slice(pid: int) -> float:
@@ -669,3 +744,147 @@ def goto_prepare_tab(pid: int) -> None:
     import time as _t
     mouse.click("left", (168, 90))
     _t.sleep(0.3)
+
+
+# ---------------------------------------------------------------------------
+# 项目配置归一化（项目类 3MF：Bambu 等机型 → 统一 Snapmaker U1）
+
+def _find_dropdown(main_w, pred) -> object | None:
+    """准备页自绘下拉：class=wxWindowNR、文本不为空且较短。"""
+    for c in main_w.descendants():
+        try:
+            if c.class_name() != "wxWindowNR":
+                continue
+            t = c.window_text() or ""
+            if t and len(t) < 120 and pred(t):
+                return c
+        except Exception:
+            continue
+    return None
+
+
+def _select_dropdown(conn, ctl, target: str) -> bool:
+    """在自绘下拉（panel 弹层）里按 OCR 文本选中目标项。"""
+    import time as _t
+    import pywinauto.mouse as mouse
+
+    from orca_perf.driver import ocr
+
+    try:
+        ctl.click_input()
+    except Exception as e:
+        print(f"    [dropdown] 点击失败: {e}", flush=True)
+        return False
+    _t.sleep(0.8)
+    panels = [w for w in conn.windows()
+              if (w.window_text() or "") == "panel" and w.is_visible()]
+    print(f"    [dropdown] 当前={ctl.window_text()[:36]!r} panel数={len(panels)}", flush=True)
+    if not panels:
+        return False
+    panel = panels[-1]
+    pr = panel.rectangle()
+    img = ocr.grab({"left": pr.left, "top": pr.top,
+                    "width": pr.right - pr.left, "height": pr.bottom - pr.top})
+    texts = ocr.get_engine().recognize(img)
+    want = target.replace(" ", "").lower()
+    hit = next(((t, b) for t, b in texts if want in t.replace(" ", "").lower()), None)
+    print(f"    [dropdown] panel={pr.left},{pr.top},{pr.right},{pr.bottom} "
+          f"OCR={[t for t, _ in texts][:10]}", flush=True)
+    if hit is None:
+        return False
+    t, (l, top, r, b) = hit
+    cx, cy = pr.left + (l + r) // 2, pr.top + (top + b) // 2
+    print(f"    [dropdown] 命中 {t!r} -> click({cx},{cy})", flush=True)
+    mouse.click(button="left", coords=(cx, cy))
+    return True
+
+
+def ensure_printer(pid: int, target: str = "Snapmaker U1",
+                   target_process: str = "0.20mm Standard @Snapmaker U1 (0.4 nozzle)",
+                   timeout_s: float = 25.0) -> dict:
+    """把项目打印机切到 target、工艺切到 target_process（预置动作，计时窗口外）。
+
+    项目类 3MF（Bambu 项目等）打开后打印机/工艺是项目自带配置；切片/导出前必须
+    归一化，否则口径不一致。实测要点（2026-11-26）：
+    - 打印机/工艺下拉是自绘控件，弹层为顶层 panel（UIA 无内容）→ OCR 选项点击；
+    - 切换会弹「放弃或保留更改」→ 选「放弃」；随后还可能弹配置迁移提示；
+    - 工艺在切换打印机后自动跟随，但不保证是统一 preset → 显式切换并等生效。
+
+    返回 {"changed", "process_changed", "printer", "process", "dialogs"}；
+    任一步未就绪抛 RuntimeError（预置失败，本轮作废，绝不带错配置切片）。
+    """
+    import time as _t
+    import pywinauto.mouse as mouse
+
+    from orca_perf.driver import ocr
+
+    conn = _connect(pid)
+    main_w = _focus_main(conn)
+
+    def _printer_ctl():
+        # 打印机：Bambu Lab 机型或 Snapmaker U1；排除耗材（Bambu PLA Matte…）
+        return _find_dropdown(
+            main_w,
+            lambda t: ("nozzle(" in t and t.startswith("Bambu Lab"))
+            or t.startswith("Snapmaker U1") or t.startswith("Snapmaker test"))
+
+    def _process_ctl():
+        return _find_dropdown(main_w, lambda t: "@" in t and "mm" in t)
+
+    extra_dialogs: list[str] = []
+    state = {"printer": "", "process": ""}
+
+    def _read() -> tuple[str, str]:
+        p2 = _printer_ctl()
+        pc2 = _process_ctl()
+        state["printer"] = (p2.window_text() or "") if p2 is not None else ""
+        state["process"] = (pc2.window_text() or "") if pc2 is not None else ""
+        return state["printer"], state["process"]
+
+    def _wait(cond, timeout: float = timeout_s) -> bool:
+        dl = _t.perf_counter() + timeout
+        while _t.perf_counter() < dl:
+            _handle_project_dialogs(conn, extra_dialogs)
+            pr, ps = _read()
+            if cond(pr, ps):
+                return True
+            _t.sleep(0.4)
+        return False
+
+    # 项目配置异步应用（实测 1–4s 才落到项目自带机型）：标签需稳定 ≥2.5s
+    # 且连续 3 次一致才可信，之后才判断是否需要切换（原生项目直接跳过）。
+    t_wait = _t.perf_counter()
+    prev = None
+    stable = 0
+    while _t.perf_counter() - t_wait < 12:
+        _handle_project_dialogs(conn, extra_dialogs)
+        cur = _read()
+        stable = stable + 1 if (cur[0] and cur == prev) else 0
+        prev = cur
+        if stable >= 2 and _t.perf_counter() - t_wait >= 2.5:
+            break
+        _t.sleep(0.8)
+
+    p = _printer_ctl()
+    if p is None:
+        raise RuntimeError("准备页未找到打印机下拉控件（UI 结构变化？换版本先重标）")
+    before = (p.window_text() or "")
+    changed = False
+    if not before.startswith(target):
+        if not _select_dropdown(conn, p, target):
+            raise RuntimeError(f"打印机下拉未找到「{target}」（OCR 未命中或弹层未展开）")
+        changed = True
+        if not _wait(lambda pr, ps: pr.startswith(target)):
+            raise RuntimeError(f"打印机未切换成功（当前 {state['printer']!r}）")
+
+    pc = _process_ctl()
+    process_changed = False
+    if pc is not None and target_process.replace(" ", "").lower() not in             (pc.window_text() or "").replace(" ", "").lower():
+        if _select_dropdown(conn, pc, target_process):
+            process_changed = True
+    if not _wait(lambda pr, ps: target_process.replace(" ", "").lower()
+                 in ps.replace(" ", "").lower()):
+        raise RuntimeError(f"工艺未切换成功（当前 {state['process']!r}）")
+    return {"changed": changed, "process_changed": process_changed,
+            "printer": state["printer"], "process": state["process"],
+            "dialogs": extra_dialogs}
