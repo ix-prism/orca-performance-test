@@ -37,6 +37,8 @@ class S2Load(Scenario):
                 metrics={
                     "end_evidence": r["evidence"],
                     "progress_seen": r["progress_seen"],
+                    "step_param_dialog": r.get("step_param_dialog", False),
+                    "step_dialog_ms": r.get("step_dialog_ms"),
                     "title_before": r["title_before"],
                     "title_after": r["title_after"],
                     "ocr_precision_s": 0.25,   # 终点判定精度（±半周期）

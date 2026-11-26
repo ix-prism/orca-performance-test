@@ -4,5 +4,6 @@ mss>=9.0
 winocr>=0.3
 PyYAML>=6.0
 pytest>=7.0
-# 可选：飞书多维表格同步（report/feishu_sync.py）
-# lark-oapi>=1.4.0
+# 样本生成：M8 STEP（OpenCASCADE 内核，仅 scripts/gen_step_m8.py 需要）
+gmsh>=4.15
+# 飞书同步走本机 lark-cli（Node），无需 lark-oapi；见 config/feishu.yaml

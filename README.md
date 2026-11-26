@@ -24,7 +24,7 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 |---|---|---|
 | 环境检查 | `run.bat precheck` / `fingerprint --check` / `samples --verify` | — |
 | **S1 启动** | `run.bat run-s1 --cache hot -n 5`<br>带文件：加 `--with-file <3mf>`<br>冷启动：`--cache cold`（需管理员终端） | 冷启动需 RAMMap 且进程已提权（未提权会被前置拒绝，防 UAC 挂起）｜热启动 ~16s/次 |
-| **S2 加载** | `run.bat run --scenario S2 --model <模型>` | 终点＝「载入中」进度窗 OCR 消失｜M2 ~2–3s |
+| **S2 加载** | `run.bat run --scenario S2 --model <模型>` | 终点＝「载入中」进度窗 OCR 消失｜M2 ~2–3s；STEP 自动确认网格化参数框（默认 0.003mm/0.5rad） |
 | **S3 切片** | `run.bat run --scenario S3 --model <模型>` | 自动预加载｜终点＝「走线类型」面板出现｜M2 ~4s / M7 ~30s |
 | **S4 导出** | `run.bat run --scenario S4 --model <模型> --out-dir <目录>` | 自动预加载+预切片｜产物纯 `*.gcode` 并校验 |
 | **矩阵采样** | `run.bat suite --scenario S2 --samples M1,M2,M7 --repeat 5` | 多样本×多次、每次全新实例、自动 n/中位/P90/CV |
@@ -35,7 +35,7 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 | 基线与判定 | `run.bat baseline --name v1 --run-ids <id,…>`<br>`run.bat compare --baseline data/baselines/v1.json` | 三层基线（v1/approved/candidate）＋黄红线判定 |
 | 回归自检 | `pytest tests/ -q`（37 项，不启动 Orca）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
 
-辅助工具：`scripts/gen_samples.py`（样本生成/登记）、`scripts/probe_selectors.py`（换版本重标 UI）、`scripts/calibrate_ocr.py`（OCR 精度标定）。
+辅助工具：`scripts/gen_samples.py`（样本生成/登记）、`scripts/gen_step_m8.py`（M8 STEP 生成）、`scripts/export_preset.py`（统一 preset 展开入库）、`scripts/probe_selectors.py`（换版本重标 UI）、`scripts/probe_step_import.py`（STEP 导入时序标定）、`scripts/calibrate_ocr.py`（OCR 精度标定）。
 
 ---
 
@@ -77,7 +77,7 @@ python scripts/run_trial.py        # → data/reports/试采报告_*.md
 | S6 对话框 | ⏸ 批次三 | 低优先级 |
 | S7 长稳 / 帧率 | ✅ / ✅代码就绪 | 长稳 30 轮约 2–3h；帧率 CLI 已适配 PresentMon 2.x，待管理员终端实跑采样 |
 | 判定链路 | ✅ | 黄线观察区红线、小样本 P90 复测、资源佐证终判 |
-| 飞书同步 | ⏸ 占位 | 待应用凭据与多维表格 token |
+| 飞书同步 | ✅ | 多维表格（运行记录/基线汇总）；run_id 幂等 upsert，本地 `synced.flag` 支持断网补传 |
 
 ---
 
@@ -126,8 +126,8 @@ data/         runs/（原始数据）· baselines/ · reports/ · cache/
 | RAMMap | 已装（`winget install --id Microsoft.Sysinternals.RAMMap`），`settings.yaml cold.rammap_exe` 已配置 |
 | PresentMon | 已装 Console 版（`winget install --id Intel.PresentMon.Console`），已配置路径；采样需管理员或 Performance Log Users 组 |
 | 环境整改 | 批次一基线前提：≥8GB 可用、虚拟显示器处置、Defender 白名单、高性能电源 |
-| 资产遗留 | M6 需 Orca 一次组装并登记；M8 需 CAD 导出；preset 入库 |
-| 飞书同步 | 待凭据与建表 |
+| 资产遗留 | M6 多盘待 Orca 一次性组装；M8 STEP 已生成入库；统一 preset 已入库；两台参考机（DESKTOP-HRD69UA / LAPTOP-52LF7VPH）指纹待真机采集 |
+| 飞书同步 | 已建表并启用：<https://snapmaker.feishu.cn/base/H6Abb1nj7aYp3ssoZjDcWd0Lndf>（认证复用本机 lark-cli 会话） |
 
 ## 扩展（mac / linux / 更多场景）
 

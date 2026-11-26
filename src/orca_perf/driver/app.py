@@ -308,6 +308,47 @@ def _dialog_by_title(conn, keyword: str, timeout_s: float = 30):
 # ---------------------------------------------------------------------------
 # 场景动作
 
+def confirm_step_import_dialog(conn, timeout_s: float = 4.0,
+                               settle_s: float = 30.0) -> str:
+    """确认 STEP 导入参数对话框（StepMeshDialog）。
+
+    返回 "absent"（未出现，enable_step_mesh_setting 已关闭）/
+    "confirmed"（已点确认并关闭）/ "stuck"（出现但未能关闭——必须判失败）。
+
+    标题固定英文 "Step file import parameters"（zh_CN 未提供翻译）；
+    OK/Cancel 是 wxWindowNR 自绘按钮（文本「确认」「取消」，非标准 Button），
+    必须按文本匹配点击——回车兜底实测无效（焦点不在对话框）。
+    默认值来自 app_config：linear_defletion=0.003、angle_defletion=0.5。
+    正式基线建议在环境准备时关闭 enable_step_mesh_setting（直接采用配置值）。
+    """
+    import time as _t
+    import pywinauto.keyboard as kb
+
+    dlg = _dialog_by_title(conn, "Step file import parameters", timeout_s=timeout_s)
+    if dlg is None:
+        return "absent"
+    try:
+        btn = next((c for c in dlg.descendants()
+                    if (c.window_text() or "").strip() in ("确认", "确定", "OK")), None)
+        if btn is not None:
+            btn.click_input()
+        else:
+            dlg.set_focus()
+            kb.send_keys("{ENTER}")
+    except Exception:
+        try:
+            kb.send_keys("{ENTER}")
+        except Exception:
+            pass
+    # 等对话框真正关闭：未关闭说明确认未生效，调用方据此判失败而非继续等 OCR
+    deadline = _t.perf_counter() + settle_s
+    while _t.perf_counter() < deadline:
+        if _dialog_by_title(conn, "Step file import parameters", timeout_s=0) is None:
+            return "confirmed"
+        _t.sleep(0.2)
+    return "stuck"
+
+
 def load_model(pid: int, model_path: Path, via: str = "import",
                progress_words: list[str] | None = None,
                grace_s: float = 12.0) -> dict:
@@ -315,6 +356,7 @@ def load_model(pid: int, model_path: Path, via: str = "import",
 
     四要素：start = 点击"打开(O)"时刻；end = 进度弹窗"载入中/加载文件"消失
     （OCR，精度 ±0.25s）；无进度弹窗时以标题变化或 grace 兜底，证据类型入返回值。
+    STEP 导入的网格化参数框在该窗口内自动确认并记 step_param_dialog。
     """
     import time as _t
     import pywinauto.keyboard as kb
@@ -362,6 +404,18 @@ def load_model(pid: int, model_path: Path, via: str = "import",
     t_start = _t.perf_counter()          # 四要素 start：触发加载
     open_btn.click_input()
 
+    step_dialog = False
+    step_dialog_ms = None
+    if model_path.suffix.lower() in (".step", ".stp"):
+        _t0 = _t.perf_counter()
+        state = confirm_step_import_dialog(conn, timeout_s=4.0)
+        step_dialog_ms = round((_t.perf_counter() - _t0) * 1000, 1)
+        if state == "stuck":
+            raise RuntimeError(
+                "STEP 导入参数框出现但未能关闭（自绘「确认」按钮点击失效）——"
+                "本轮作废；可在 Orca 设置关闭 enable_step_mesh_setting 后重试")
+        step_dialog = state == "confirmed"
+
     evidence = ""
     t_end = None
     deadline = t_start + grace_s
@@ -386,6 +440,8 @@ def load_model(pid: int, model_path: Path, via: str = "import",
         evidence = "grace_timeout(无进度弹窗观测)"
     return {"t_start": t_start, "t_end": t_end,
             "evidence": evidence, "progress_seen": seen_progress,
+            "step_param_dialog": step_dialog,
+            "step_dialog_ms": step_dialog_ms,
             "title_before": title_before, "title_after": main.window_text()}
 
 

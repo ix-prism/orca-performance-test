@@ -20,11 +20,15 @@ samples:
     spec: "中等复杂度 B-rep 装配"
     formats: [STEP]
     path: "cases/models/M8/M8_assembly.step"
-    sha256: null
-    tessellation_deviation: null   # TODO: 记录导入时的曲面细分偏差设置
+    sha256: "224cd41f222ca8592acbfad63a54def5a369552f25716c18cd5ccb715328dda0"
+    # Orca 导入偏差（app_config linear_defletion/angle_defletion 默认值）；
+    # 导入时会弹 "Step file import parameters" 对话框，框架自动确认并记 metrics
+    tessellation_deviation: {linear_mm: 0.003, angle_rad: 0.5, split_compound: false}
   M9: {name: 大 G-code,   spec: ">100MB 切片产物",             formats: [gcode],    path: "cases/models/M9/M9_large.gcode", sha256: null, faces: null}
 
 # 切片配置入库（4.2）：统一 preset 导出的 JSON，参与哈希校验防参数漂移
 preset:
-  path: null                # TODO: preset JSON 路径
-  sha256: null
+  # 0.20mm Standard @Snapmaker U1 (0.4 nozzle)，按 inherits 链展开后的完整配置；
+  # 重新冻结：python scripts/export_preset.py（换版本后重跑）
+  path: "cases/presets/process_0_20mm_standard_atsnapmaker_u1_0_4_nozzle.json"
+  sha256: "63ce7249778cd69d3302aa629dd5793b2683838e19a6bb99c8f8c462d61ab4ee"

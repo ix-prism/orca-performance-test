@@ -308,10 +308,16 @@ def cmd_sync(args) -> int:
     from pathlib import Path
     from orca_perf.report import feishu_sync
     s = get_settings()
+    bad = 0
     for name, ok, msg in feishu_sync.sync_all(Path(args.runs) if args.runs
                                               else s.data_root / "runs"):
         print(f"{'OK ' if ok else '...'} {name}: {msg}")
-    return 0
+        bad += 0 if ok else 1
+    if args.baseline:
+        for name, ok, msg in feishu_sync.sync_baseline(Path(args.baseline)):
+            print(f"{'OK ' if ok else '...'} baseline {name}: {msg}")
+            bad += 0 if ok else 1
+    return 0 if bad == 0 else 1
 
 
 def cmd_samples(args) -> int:
@@ -406,6 +412,8 @@ def main(argv=None) -> int:
 
     sync = sub.add_parser("sync")
     sync.add_argument("--runs", default=None)
+    sync.add_argument("--baseline", default=None,
+                      help="同时把基线 JSON 写入「基线汇总」表（如 data/baselines/v1.json）")
     sync.set_defaults(func=cmd_sync)
 
     args = p.parse_args(argv)

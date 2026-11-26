@@ -63,7 +63,10 @@ def resolve_sample(sample_id: str) -> SampleEntry:
 
 
 def verify_library() -> list[dict]:
-    """逐样本完整性校验：文件在位 + sha256 与登记一致（不过即拒测依据）。"""
+    """逐样本完整性校验：文件在位 + sha256 与登记一致（不过即拒测依据）。
+
+    登记表里的统一 preset 同表校验（方案 4.2：preset 哈希防参数漂移）。
+    """
     results = []
     for sid in get_samples()["samples"]:
         row = {"sample": sid, "registered": True, "exists": False,
@@ -82,4 +85,31 @@ def verify_library() -> list[dict]:
         except (KeyError, FileNotFoundError) as ex:
             row["detail"] = str(ex)
         results.append(row)
+    results.append(_verify_preset())
     return results
+
+
+def _verify_preset() -> dict:
+    """校验登记表 preset 节（方案 4.2：统一 preset 哈希防参数漂移）。"""
+    row = {"sample": "preset", "registered": False, "exists": False,
+           "sha256_ok": None, "detail": ""}
+    reg = get_samples().get("preset") or {}
+    raw = reg.get("path")
+    if not raw:
+        row["detail"] = "未登记 preset（samples.yaml preset.path）"
+        return row
+    row["registered"] = True
+    path = Path(raw) if Path(raw).is_absolute() else PROJECT_ROOT / raw
+    row["exists"] = path.exists()
+    if not path.exists():
+        row["detail"] = f"preset 文件不存在: {path}"
+        return row
+    expect = reg.get("sha256")
+    if not expect:
+        row["detail"] = "文件在位（未登记 sha256）"
+        return row
+    actual = _sha256(path)
+    row["sha256_ok"] = actual == expect
+    row["detail"] = "一致" if row["sha256_ok"] else (
+        f"漂移！实际 {actual[:12]}… != 登记 {expect[:12]}…")
+    return row
