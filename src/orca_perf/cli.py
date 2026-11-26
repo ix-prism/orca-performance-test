@@ -156,6 +156,7 @@ def cmd_run(args) -> int:
     S4 会先预加载并预切片（不计入 S2/S3 数据）。预置动作的耗时都在计时窗口外。
     """
     import json as _json
+    import time as _t
     from pathlib import Path
     from orca_perf.constants import CacheMode
     from orca_perf.core.engine import Engine
@@ -183,6 +184,10 @@ def cmd_run(args) -> int:
         params["core_configs"] = [args.cores, None]
     if args.out_dir:
         params["out_dir"] = str(Path(args.out_dir).resolve())
+    elif scen == "S4":
+        # 单跑 S4 的产物目录默认值（与 suite 一致，按次建目录避免串产物）
+        params["out_dir"] = str((s.data_root / "cache" / "products" /
+                                 ("run_" + _t.strftime("%Y%m%d_%H%M%S"))).resolve())
 
     eng = Engine(device_id=args.device, operator=args.operator)
     cache = CacheMode(args.cache)

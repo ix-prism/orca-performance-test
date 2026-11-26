@@ -1,0 +1,21 @@
+{
+  "scenario": "S4",
+  "repeat": 1,
+  "samples": [
+    "M1"
+  ],
+  "run_ids": [
+    "20261126-063351-a4fb5fc3"
+  ],
+  "summary": {
+    "M1": {
+      "n": 1,
+      "median_ms": 1516.5,
+      "p90_ms": 1516.5,
+      "cv_pct": 0.0,
+      "raw_ms": [
+        1516.5
+      ]
+    }
+  }
+}

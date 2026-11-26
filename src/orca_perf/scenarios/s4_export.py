@@ -1,9 +1,10 @@
-"""S4 G-code 导出场景 —— Ctrl+G → 唯一路径写入完成（方案 5.5）。
+"""S4 G-code 导出场景 —— 标准导出通道（打印按钮左侧下拉 → 导出 G-code 文件）。
 
 四要素：start = 点"保存(&S)"时刻；end = 本轮唯一新路径文件写入完成
 （文件出现且句柄释放、大小稳态；「连续 2 秒不变」仅作辅助探测）；
 成功证据 = 产物可解析且含运动刀路段（gcode_check，在计时窗口外执行）；
 超时 = 600s（yaml）。确认弹窗等待移出计时窗口。
+产物必须是纯 *.gcode；Ctrl+G 的 .gcode.3mf 封装不计入标准导出。
 """
 from __future__ import annotations
 
@@ -24,14 +25,15 @@ class S4Export(Scenario):
         store, fe = ctx.store, ctx.four_elements
         pid = int(ctx.params["pid"])
         sample = ctx.params.get("sample", "sample")
-        out_dir = Path(ctx.params["out_dir"])
+        out_dir = (Path(ctx.params["out_dir"]) if ctx.params.get("out_dir")
+                   else store.dir / "product")
         out_dir.mkdir(parents=True, exist_ok=True)
         # 标准导出通道为纯 G-code 文件（*.gcode）；Ctrl+G 通道的 .gcode.3mf 封装不使用
         unique_path = out_dir / f"{sample}_{time.strftime('%H%M%S')}_{store.run_id[-6:]}.gcode"
         try:
             r = dapp.trigger_export(pid, unique_path, timeout_s=fe.timeout_s)
             store.append_event(TimingEvent("start", r["t_start"], time.time(),
-                                           detail=f"Ctrl+G out={unique_path.name}"))
+                                           detail=f"export_dropdown out={unique_path.name}"))
             t_end = signals.wait_file_write_complete(unique_path, timeout_s=fe.timeout_s)
             store.append_event(TimingEvent("end", t_end, time.time(),
                                            detail="unique_path_write_complete"))
