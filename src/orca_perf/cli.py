@@ -1,0 +1,413 @@
+"""命令行入口。
+
+用法：
+  python -m orca_perf.cli precheck                 # 环境自检
+  python -m orca_perf.cli fingerprint              # 环境指纹建档
+  python -m orca_perf.cli run-s1 --cache warm -n 5 # S1 启动（冷/热/带文件）
+  python -m orca_perf.cli report --runs data/runs/ # 聚合报告
+  python -m orca_perf.cli sync                     # 幂等同步飞书
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from orca_perf.config import get_settings
+
+
+def _validate_config_or_exit() -> None:
+    from orca_perf.config import validate
+    problems = validate()
+    if problems:
+        print("配置校验失败：", file=sys.stderr)
+        for p in problems:
+            print("  ×", p, file=sys.stderr)
+        raise SystemExit(2)
+
+
+
+def _coerce(v: str):
+    try:
+        return int(v)
+    except ValueError:
+        pass
+    try:
+        return float(v)
+    except ValueError:
+        return v
+
+
+
+def cmd_suite(args) -> int:
+    """矩阵执行：多样本 × 多次重复（方案分层样本量入口）。
+
+    - 样本来源：--samples（登记表 ID，如 M1,M2,M7，跑前做 sha256 校验）
+      或 --models（任意文件路径列表）；
+    - 每次重复使用全新实例（启动→预置→计时→优雅退出→间隔），
+      repeat_index 写入 meta，数据可聚合、可复现；
+    - 结束输出每组 n/中位数/P90/CV 并保存 JSON（可直接 baseline --name 固化）。
+    适用 S1–S4；S5/S7 子场景内部自带多档/多轮循环，无需套用。
+    """
+    import json as _json
+    import time as _t
+    from pathlib import Path
+    from orca_perf.constants import CacheMode
+    from orca_perf.core.engine import Engine
+    from orca_perf.core.samples import resolve_sample, _sha256
+    from orca_perf.driver import app as dapp
+    from orca_perf.stats.metrics import summarize
+
+    s = get_settings()
+    scen = args.scenario
+    if scen not in ("S1", "S2", "S3", "S4"):
+        print("suite 仅适用于 S1–S4；S5/S7 子场景自带循环", file=sys.stderr)
+        return 2
+
+    # 解析样本列表：[(name, path)]
+    items: list[tuple[str, Path | None]] = []
+    if args.samples:
+        for sid in [x.strip() for x in args.samples.split(",") if x.strip()]:
+            e = resolve_sample(sid)
+            if e.path is None:
+                print(f"样本 {sid} 未入库（登记表 path 为空）", file=sys.stderr)
+                return 2
+            if e.sha256:
+                actual = _sha256(e.path)
+                if actual != e.sha256:
+                    print(f"样本 {sid} sha256 校验失败，拒测", file=sys.stderr)
+                    return 3
+            items.append((sid, e.path))
+    elif args.models:
+        for p in [x.strip() for x in args.models.split(",") if x.strip()]:
+            pp = Path(p).resolve()
+            if not pp.exists():
+                print(f"模型不存在: {pp}", file=sys.stderr)
+                return 2
+            items.append((pp.stem, pp))
+    if scen != "S1" and not items:
+        print(f"{scen} 需要 --samples 或 --models", file=sys.stderr)
+        return 2
+
+    out_dir = Path(args.out_dir).resolve() if args.out_dir else None
+    if scen == "S4" and out_dir is None:
+        out_dir = s.data_root / "cache" / "products" / ("suite_" + _t.strftime("%Y%m%d_%H%M%S"))
+    eng = Engine(device_id=args.device, operator=args.operator)
+    cache = CacheMode(args.cache)
+    results: dict[str, list[float]] = {}
+    run_ids: list[str] = []
+
+    for name, path in items:
+        durations: list[float] = []
+        for i in range(args.repeat):
+            if scen == "S1":
+                o = eng.run_s1(cache, with_file=path)
+            else:
+                lr = dapp.launch(s.exe_path, s.process_names)
+                try:
+                    if scen in ("S3", "S4"):
+                        dapp.load_model(lr.pid, path, via=args.via)      # 预置（窗口外）
+                        if scen == "S4":
+                            dapp.trigger_slice(lr.pid)
+                            dapp.wait_slice_done(timeout_s=900)           # 预置（窗口外）
+                    params = {"pid": lr.pid, "model": str(path), "sample": name,
+                              "min_free_mem_gb": args.min_free_gb}
+                    if scen == "S4":
+                        params["out_dir"] = str(out_dir)
+                    o = eng.run_scenario(scen, cache, repeat_index=i, params=params)
+                finally:
+                    try:
+                        dapp.quit_orca(lr.pid, graceful_s=30)
+                    except Exception:
+                        pass
+            run_ids.append(o.run_id)
+            if o.ok and o.duration_ms is not None:
+                durations.append(o.duration_ms)
+            print(f"  {scen}/{name} rep{i+1}/{args.repeat}: ok={o.ok} "
+                  f"{o.duration_ms}ms {(o.failure or '')[:60]}", flush=True)
+            _t.sleep(args.gap)
+        if durations:
+            results[name] = durations
+
+    report: dict = {"scenario": scen, "repeat": args.repeat,
+                    "samples": [n for n, _ in items], "run_ids": run_ids, "summary": {}}
+    print("=== 汇总（n / 中位数 / P90 / CV）===")
+    for name, vals in results.items():
+        st = summarize(vals)
+        report["summary"][name] = {"n": st.n, "median_ms": round(st.median, 1),
+                                   "p90_ms": round(st.p90, 1),
+                                   "cv_pct": round(st.cv_pct, 2),
+                                   "raw_ms": [round(x, 1) for x in st.raw]}
+        print(f"  {name}: n={st.n} median={st.median:.0f}ms p90={st.p90:.0f}ms "
+              f"cv={st.cv_pct:.1f}% raw={[round(x) for x in st.raw]}")
+    out = s.data_root / "reports" / f"suite_{scen}_{_t.strftime('%Y%m%d_%H%M%S')}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(_json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"汇总已保存: {out}")
+    ok_all = all(len(v) >= 1 for v in results.values()) and len(results) == len(items)
+    return 0 if ok_all else 1
+
+
+def cmd_run(args) -> int:
+    """通用场景执行：S1–S7 及子场景单跑（自动管理被测实例与前置状态）。
+
+    S3/S4 单跑需 --model 预置状态：S3 会先预加载模型（不计入 S2 数据）；
+    S4 会先预加载并预切片（不计入 S2/S3 数据）。预置动作的耗时都在计时窗口外。
+    """
+    import json as _json
+    from pathlib import Path
+    from orca_perf.constants import CacheMode
+    from orca_perf.core.engine import Engine
+    from orca_perf.driver import app as dapp
+
+    s = get_settings()
+    scen = args.scenario
+    params: dict = {"min_free_mem_gb": args.min_free_gb}
+    for kv in args.param:
+        k, v = kv.split("=", 1)
+        params[k] = _coerce(v)
+    model = Path(args.model).resolve() if args.model else None
+    if model:
+        params["model"] = str(model)
+        params.setdefault("sample", model.stem)
+    if args.sample:
+        params["sample"] = args.sample
+    for fld in ("duration_s", "instances", "cycles", "seconds"):
+        v = getattr(args, fld)
+        if v is not None:
+            params[fld] = v
+    if args.tiers:
+        params["tiers"] = [int(x) for x in args.tiers.split(",")]
+    if args.cores:
+        params["core_configs"] = [args.cores, None]
+    if args.out_dir:
+        params["out_dir"] = str(Path(args.out_dir).resolve())
+
+    eng = Engine(device_id=args.device, operator=args.operator)
+    cache = CacheMode(args.cache)
+
+    if scen == "S1":
+        o = eng.run_s1(cache, with_file=model)
+    elif scen in ("S2", "S3", "S4"):
+        if scen == "S2" and model is None:
+            print("S2 需要 --model 指定模型文件", file=sys.stderr)
+            return 2
+        if scen in ("S3", "S4") and model is None:
+            print(f"{scen} 单跑需要 --model 预置状态"
+                  f"（S3 预加载；S4 预加载+预切片）", file=sys.stderr)
+            return 2
+        lr = dapp.launch(s.exe_path, s.process_names)
+        try:
+            if scen in ("S3", "S4"):
+                dapp.load_model(lr.pid, model, via=args.via)      # 预置（计时窗口外）
+                if scen == "S4":
+                    dapp.trigger_slice(lr.pid)
+                    dapp.wait_slice_done(timeout_s=900)           # 预置（计时窗口外）
+            params["pid"] = lr.pid
+            o = eng.run_scenario(scen, cache, params=params)
+        finally:
+            try:
+                dapp.quit_orca(lr.pid, graceful_s=30)
+            except Exception:
+                pass
+    else:
+        o = eng.run_scenario(scen, cache, params=params)
+
+    print(f"{o.run_id} ok={o.ok} duration_ms={o.duration_ms}")
+    if not o.ok:
+        print("failure:", o.failure[:300])
+    rp = s.data_root / "runs" / o.run_id / "result.json"
+    if rp.exists():
+        m = _json.loads(rp.read_text(encoding="utf-8")).get("metrics", {})
+        keep = {k: m[k] for k in ("end_evidence", "size_mb", "motion_segments",
+                                  "sampling", "steady_state", "tiers", "configs",
+                                  "durations_ms", "ws_mb", "median_fps", "fps_1pct_low")
+                if k in m}
+        if keep:
+            print("metrics:", _json.dumps(keep, ensure_ascii=False)[:800])
+    return 0 if o.ok else 1
+
+def cmd_precheck(_args) -> int:
+    from orca_perf.env import precheck
+    s = get_settings()
+    rep = precheck.run(s.process_names)
+    print(rep.summary())
+    return 0 if rep.passed else 1
+
+
+def cmd_fingerprint(args) -> int:
+    from orca_perf.config import get_devices
+    from orca_perf.env import fingerprint
+    fp = fingerprint.collect()
+    print(json.dumps(fp.__dict__, ensure_ascii=False, indent=2))
+    print("fingerprint_id:", fp.fingerprint_id())
+    if args.check:
+        drift = fingerprint.check_drift(fp, get_devices())
+        print("漂移检测:", "一致" if not drift else f"{len(drift)} 项漂移")
+        for d in drift:
+            print("  ×", d)
+        return 1 if any("不符" in d or "实测" in d for d in drift) else 0
+    return 0
+
+
+def cmd_run_s1(args) -> int:
+    from pathlib import Path
+    from orca_perf.constants import CacheMode
+    from orca_perf.core.runner import ScenarioRunner
+    runner = ScenarioRunner(device_id=args.device, operator=args.operator)
+    with_file = Path(args.with_file) if args.with_file else None
+    outcomes = [
+        runner.run_s1(CacheMode(args.cache), with_file=with_file, repeat_index=i)
+        for i in range(args.repeat)
+    ]
+    ok = all(o.ok for o in outcomes)
+    for o in outcomes:
+        print(f"run_id={o.run_id} ok={o.ok} duration_ms={o.duration_ms} {o.failure}")
+    return 0 if ok else 1
+
+
+def cmd_report(args) -> int:
+    from pathlib import Path
+    from orca_perf.report.aggregate import aggregate
+    rows = aggregate(Path(args.runs))
+    print(json.dumps(rows, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_baseline(args) -> int:
+    from pathlib import Path
+    from orca_perf.report.aggregate import aggregate
+    from orca_perf.report.compare import save_baseline
+    s = get_settings()
+    run_ids = [x.strip() for x in args.run_ids.split(",")] if args.run_ids else None
+    rows = aggregate(Path(args.runs) if args.runs else s.data_root / "runs",
+                     run_ids=run_ids)
+    out = Path(args.out) if args.out else s.data_root / "baselines" / f"{args.name}.json"
+    save_baseline(rows, out, tier=args.name, note=args.note or "")
+    print(f"基线已保存: {out}（{len(rows)} 组）")
+    return 0
+
+
+def cmd_compare(args) -> int:
+    import json as _json
+    from pathlib import Path
+    from orca_perf.report.aggregate import aggregate
+    from orca_perf.report.compare import compare, format_report
+    s = get_settings()
+    baseline = _json.loads(Path(args.baseline).read_text(encoding="utf-8"))
+    rows = aggregate(Path(args.runs) if args.runs else s.data_root / "runs")
+    verdicts = compare(rows, baseline, s.thresholds)
+    print(format_report(verdicts, baseline.get("tier", "baseline")))
+    red = [v for v in verdicts if v["level"] == "REGRESSION"]
+    return 1 if red else 0
+
+
+def cmd_sync(args) -> int:
+    from pathlib import Path
+    from orca_perf.report import feishu_sync
+    s = get_settings()
+    for name, ok, msg in feishu_sync.sync_all(Path(args.runs) if args.runs
+                                              else s.data_root / "runs"):
+        print(f"{'OK ' if ok else '...'} {name}: {msg}")
+    return 0
+
+
+def cmd_samples(args) -> int:
+    from orca_perf.core.samples import verify_library
+    rows = verify_library()
+    bad = 0
+    for r in rows:
+        flag = "OK " if (r["exists"] and r["sha256_ok"] is not False) else "..."
+        print(f"{flag} {r['sample']}: exists={r['exists']} "
+              f"sha256={r['sha256_ok']} {r['detail']}")
+        if not r["exists"] or r["sha256_ok"] is False:
+            bad += 1
+    return 1 if (bad and args.verify) else 0
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="orca-perf")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    suite = sub.add_parser("suite", help="矩阵执行：多样本 × 多次重复（S1–S4）")
+    suite.add_argument("--scenario", required=True, choices=["S1", "S2", "S3", "S4"])
+    suite.add_argument("--samples", default=None, help="登记表样本 ID，如 M1,M2,M7（跑前 sha256 校验）")
+    suite.add_argument("--models", default=None, help="任意模型文件路径，逗号分隔")
+    suite.add_argument("--repeat", type=int, default=5, help="每样本重复次数（基线 v1 建议 10）")
+    suite.add_argument("--gap", type=float, default=2.0, help="重复间间隔秒数")
+    suite.add_argument("--cache", choices=["hot", "cold"], default="hot")
+    suite.add_argument("--via", choices=["import", "open_project"], default="import")
+    suite.add_argument("--out-dir", default=None, help="S4 产物目录（默认 data/cache/products/suite_<ts>）")
+    suite.add_argument("--min-free-gb", type=float, default=8.0)
+    suite.add_argument("--device", default="")
+    suite.add_argument("--operator", default="")
+    suite.set_defaults(func=cmd_suite)
+
+    run = sub.add_parser("run", help="通用场景执行（S1–S7 及子场景）")
+    run.add_argument("--scenario", required=True,
+                     help="S1..S7 / S5_IDLE..S5_CORES / S7_LS / S7_FPS")
+    run.add_argument("--cache", choices=["hot", "cold"], default="hot")
+    run.add_argument("--model", default=None)
+    run.add_argument("--sample", default=None)
+    run.add_argument("--via", choices=["import", "open_project"], default="import")
+    run.add_argument("--duration", type=float, default=None, dest="duration_s")
+    run.add_argument("--instances", type=int, default=None)
+    run.add_argument("--tiers", default=None, help="如 0,25,50,75")
+    run.add_argument("--cores", type=int, default=None)
+    run.add_argument("--cycles", type=int, default=None)
+    run.add_argument("--seconds", type=float, default=None)
+    run.add_argument("--out-dir", default=None)
+    run.add_argument("--min-free-gb", type=float, default=8.0)
+    run.add_argument("--param", action="append", default=[], help="key=value，可重复")
+    run.add_argument("--device", default="")
+    run.add_argument("--operator", default="")
+    run.set_defaults(func=cmd_run)
+
+    sub.add_parser("precheck").set_defaults(func=cmd_precheck)
+
+    fp = sub.add_parser("fingerprint")
+    fp.add_argument("--check", action="store_true",
+                    help="与 devices.yaml 比对漂移（任一项不符退出码 1）")
+    fp.set_defaults(func=cmd_fingerprint)
+
+    spl = sub.add_parser("samples")
+    spl.add_argument("--verify", action="store_true", help="sha256 校验不过时退出码 1")
+    spl.set_defaults(func=cmd_samples)
+
+    s1 = sub.add_parser("run-s1")
+    s1.add_argument("--cache", choices=["cold", "hot"], default="hot")
+    s1.add_argument("--with-file", default=None, help="带文件启动的 3MF 路径")
+    s1.add_argument("-n", "--repeat", type=int, default=5)
+    s1.add_argument("--device", default="")
+    s1.add_argument("--operator", default="")
+    s1.set_defaults(func=cmd_run_s1)
+
+    rep = sub.add_parser("report")
+    rep.add_argument("--runs", default="data/runs")
+    rep.set_defaults(func=cmd_report)
+
+    bl = sub.add_parser("baseline")
+    bl.add_argument("--name", required=True, help="基线名（v1 / approved / candidate 语义自定）")
+    bl.add_argument("--runs", default=None)
+    bl.add_argument("--out", default=None)
+    bl.add_argument("--note", default="")
+    bl.add_argument("--run-ids", default=None,
+                    help="只取这些 run_id（逗号分隔；suite 输出的 JSON 里可直接复制）")
+    bl.set_defaults(func=cmd_baseline)
+
+    cmp_ = sub.add_parser("compare")
+    cmp_.add_argument("--baseline", required=True)
+    cmp_.add_argument("--runs", default=None)
+    cmp_.set_defaults(func=cmd_compare)
+
+    sync = sub.add_parser("sync")
+    sync.add_argument("--runs", default=None)
+    sync.set_defaults(func=cmd_sync)
+
+    args = p.parse_args(argv)
+    _validate_config_or_exit()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,22 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+data/runs/
+data/cache/
+.venv/
+# 用例层：目录结构与 README 入库，二进制样本不入 git（见 cases/README.md）
+cases/models/*
+cases/projects/*
+cases/presets/*
+!cases/models/**/
+!cases/README.md
+# 用例说明文档入库（二进制仍忽略）
+!cases/**/*.md
+# 样本二进制按后缀忽略（由 scripts/gen_samples.py 参数化重建；说明文档保留）
+cases/**/*.stl
+cases/**/*.3mf
+cases/**/*.obj
+cases/**/*.step
+cases/**/*.stp
+cases/**/*.gcode

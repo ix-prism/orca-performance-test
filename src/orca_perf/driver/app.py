@@ -1,0 +1,615 @@
+"""Orca 进程/窗口控制 —— 驱动层（方案 6.2）。
+
+真值来自 2026-11-25 实测录屏 + 活体探测：
+- 导入模型：Ctrl+I → "选择一个或多个文件（3mf/step/stl/svg/obj/amf）"
+- 打开工程：Ctrl+O → "选择一个文件（3mf）"，Project files (*.3mf)
+- 切片：Ctrl+R（切片单盘）
+- 导出（双通道）：
+  · 工具栏「导出G-code文件」按钮 → "G-code文件另存为："（G-code files (*.gcode)，纯 gcode，S4 采用）
+  · Ctrl+G → "切片文件另存为："（*.gcode.3mf 封装，非标准导出，不使用）
+- 加载进度弹窗："载入中..." + "加载文件: xxx"（OCR 消失型终点）
+- 启动恢复弹窗："Snapmaker Orca - 恢复"，按钮为 wxWindowNR 自绘控件，按文本点"否"
+- 退出必须优雅（WM_CLOSE→处理保存确认→等自然退出→超时才强杀）
+"""
+from __future__ import annotations
+
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import psutil
+
+from orca_perf.driver.signals import TimeoutError_
+
+
+@dataclass
+class LaunchResult:
+    pid: int
+    t_start: float                 # 进程创建时刻（perf_counter，四要素 start=process_create）
+    t_visible: float | None        # 主窗口可见里程碑
+    t_interactive: float | None    # 主窗口可交互里程碑
+    log_path_hint: str | None      # 本次启动对应的日志文件（启动后 newest）
+    startup_dialogs: list = None   # 启动时处理的恢复/登录类弹窗（异常证据）
+
+
+def _find_orca_pids(process_names: list[str]) -> list[int]:
+    names = {n.lower() for n in process_names}
+    return [
+        p.pid for p in psutil.process_iter(["name"])
+        if (p.info.get("name") or "").lower() in names
+    ]
+
+
+def _connect(pid: int, backend: str = "win32", timeout: int = 15):
+    from pywinauto import Application
+    return Application(backend=backend).connect(process=pid, timeout=timeout)
+
+
+def launch(exe_path: str, process_names: list[str], args: list[str] | None = None,
+           title_re: str = ".*Orca.*", visible_timeout_s: int = 120) -> LaunchResult:
+    """拉起 Orca 并等待窗口双里程碑（S1 四要素终点）。
+
+    通过拉起前后进程集合差分确定新 PID（比依赖返回 PID 更稳，启动器可能转生）。
+    恢复/登录类弹窗会阻塞主窗（标题为空），必须先处理再等主窗就绪。
+    """
+    before = set(_find_orca_pids(process_names))
+    t0 = time.perf_counter()
+    subprocess.Popen([exe_path, *(args or [])], close_fds=True)
+
+    pid = None
+    deadline = time.perf_counter() + 30
+    while time.perf_counter() < deadline and pid is None:
+        new = set(_find_orca_pids(process_names)) - before
+        if len(new) == 1:
+            pid = new.pop()
+        elif new:
+            pid = sorted(new)[0]     # 多实例场景取最小 PID，调用方应自行校验
+        time.sleep(0.2)
+    if pid is None:
+        raise RuntimeError("30 秒内未发现新 Orca 进程（检查 exe_path / process_names）")
+
+    t_visible = t_interactive = None
+    startup_dialogs: list[str] = []
+    deadline = time.perf_counter() + visible_timeout_s
+    main_ready = False
+    while time.perf_counter() < deadline:
+        # ① 处理阻塞弹窗：恢复→"否"
+        try:
+            conn32 = _connect(pid, backend="win32", timeout=5)
+            for w in conn32.windows():
+                title = w.window_text() or ""
+                if "恢复" in title:
+                    for c in w.descendants():
+                        try:
+                            txt = (c.window_text() or "").strip()
+                            if txt in ("否", "No", "不恢复") or txt.rstrip("(&N)") == "否":
+                                c.click_input()
+                                startup_dialogs.append(f"恢复:{txt}")
+                                break
+                        except Exception:
+                            continue
+        except Exception:
+            pass
+        # ② 主窗是否就绪（有标题且含 Orca）
+        try:
+            from pywinauto import Application as _App
+            conn = _App("uia").connect(process=pid, timeout=5)
+            for w in conn.windows():
+                t = w.window_text() or ""
+                if "Orca" in t:
+                    main_ready = True
+                    break
+        except Exception:
+            pass
+        if main_ready:
+            break
+        time.sleep(0.3)
+
+    if main_ready:
+        try:
+            from pywinauto import Application as _App
+            app = _App("uia").connect(process=pid, timeout=10)
+            win = app.window(title_re=title_re)
+            win.wait("visible ready", timeout=max(5, deadline - time.perf_counter()))
+            t_visible = time.perf_counter()
+            try:
+                win.set_focus()
+            except Exception:
+                pass
+            t_interactive = time.perf_counter()
+        except Exception:
+            t_visible = t_interactive = time.perf_counter()
+    else:
+        raise RuntimeError(f"{visible_timeout_s}s 内主窗口未就绪（弹窗处理记录: {startup_dialogs}）")
+
+    lr = LaunchResult(pid=pid, t_start=t0, t_visible=t_visible,
+                      t_interactive=t_interactive, log_path_hint=None)
+    try:
+        lr.startup_dialogs = dismiss_startup_dialogs(pid, wait_s=10)
+    except Exception:
+        lr.startup_dialogs = []
+    return lr
+
+
+def quit_orca(pid: int, graceful_s: float = 30.0) -> str:
+    """优雅退出被测实例（返回所用方式：graceful / terminated / killed）。
+
+    强杀会让 Orca 下次启动弹「恢复」框——既污染 S1 启动计时，又形成
+    杀→恢复→再杀的死循环（2026-11-25 实测教训）。
+    """
+    import time as _t
+    p = psutil.Process(pid)
+
+    def _close_and_answer() -> bool:
+        handled = False
+        try:
+            conn = _connect(pid, backend="win32", timeout=5)
+            for w in conn.windows():
+                title = w.window_text() or ""
+                if not title.strip():
+                    continue
+                if any(k in title for k in ("保存", "Save")) or w.class_name() == "#32770":
+                    for c in w.descendants():
+                        try:
+                            txt = (c.window_text() or "").strip()
+                            if any(k in txt for k in
+                                   ("不保存", "放弃", "Don't Save")) or txt.rstrip("(&N)") == "否":
+                                c.click_input()
+                                handled = True
+                                break
+                        except Exception:
+                            continue
+                    if not handled:
+                        try:
+                            w.close(); handled = True
+                        except Exception:
+                            pass
+        except Exception:
+            pass
+        return handled
+
+    try:
+        conn = _connect(pid, backend="win32", timeout=5)
+        main = conn.window(title_re=".*Snapmaker Orca.*")
+        main.close()
+    except Exception:
+        pass
+
+    deadline = _t.perf_counter() + graceful_s
+    while _t.perf_counter() < deadline:
+        try:
+            if not p.is_running() or p.status() == psutil.STATUS_ZOMBIE:
+                return "graceful"
+        except psutil.NoSuchProcess:
+            return "graceful"
+        _close_and_answer()
+        _t.sleep(0.5)
+
+    try:
+        p.terminate()
+        try:
+            p.wait(timeout=5)
+            return "terminated"
+        except psutil.TimeoutExpired:
+            pass
+    except psutil.NoSuchProcess:
+        return "graceful"
+    for child in p.children(recursive=True):
+        try:
+            child.kill()
+        except psutil.NoSuchProcess:
+            pass
+    p.kill()
+    p.wait(timeout=5)
+    return "killed"
+
+
+def dismiss_startup_dialogs(pid: int, wait_s: int = 25) -> list[str]:
+    """启动卫生：等待并关闭恢复/登录类阻塞弹窗（恢复框点"否"）。"""
+    import time as _t
+    dismissed: list[str] = []
+    deadline = _t.perf_counter() + wait_s
+    while _t.perf_counter() < deadline:
+        conn = _connect(pid)
+        handled = False
+        for w in conn.windows():
+            title = (w.window_text() or "")
+            if "恢复" not in title:
+                continue
+            for c in w.descendants():
+                try:
+                    # 实测：恢复框按钮是 wxWindowNR 自绘控件（非标准 Button），按文本匹配
+                    txt = (c.window_text() or "").strip()
+                    if txt in ("否", "No", "不恢复") or txt.rstrip("(&N)") == "否":
+                        c.click_input()
+                        dismissed.append(f"恢复对话框:点击'{txt}'")
+                        handled = True
+                        break
+                except Exception:
+                    continue
+            if not handled:
+                try:
+                    w.close(); dismissed.append("恢复对话框:close()")
+                    handled = True
+                except Exception:
+                    pass
+        if handled:
+            _t.sleep(2)
+            deadline = min(deadline, _t.perf_counter() + 8)
+        else:
+            break
+    return dismissed
+
+
+
+def _focus_main(conn):
+    """取得主窗口并确保获得前台（Windows 前台锁定策略的稳健处理）。
+
+    顺序：set_focus → Win32 AttachThreadInput 强制置前（经典绕锁技巧）
+    → 点击标题栏区域兜底。任何一步失败都不抛错，但会再次校验前台窗口。
+    """
+    import ctypes
+    import time as _t
+    main = conn.window(title_re=".*Snapmaker Orca.*")
+    try:
+        main.set_focus()
+    except Exception:
+        pass
+    try:
+        u32 = ctypes.windll.user32
+        hwnd = main.handle
+        fg = u32.GetForegroundWindow()
+        if fg != hwnd:
+            cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+            fg_tid = u32.GetWindowThreadProcessId(fg, None)
+            u32.AttachThreadInput(fg_tid, cur_tid, True)
+            u32.SetForegroundWindow(hwnd)
+            u32.AttachThreadInput(fg_tid, cur_tid, False)
+    except Exception:
+        pass
+    try:
+        if ctypes.windll.user32.GetForegroundWindow() != main.handle:
+            r = main.rectangle()
+            import pywinauto.mouse as mouse
+            mouse.click("left", ((r.left + r.right) // 2, r.top + 12))  # 标题栏（安全区域）
+    except Exception:
+        pass
+    # 强制最大化：工具栏为自绘控件，坐标按最大化布局标定——不强制则换分辨率/
+    # 窗口还原时绝对坐标静默失效（SW_MAXIMIZE=3, IsZoomed 校验）
+    try:
+        u32 = ctypes.windll.user32
+        hwnd = main.handle
+        if not u32.IsZoomed(hwnd):
+            u32.ShowWindow(hwnd, 3)
+            _t.sleep(0.4)
+    except Exception:
+        pass
+    _t.sleep(0.15)
+    return main
+
+def _dialog_by_title(conn, keyword: str, timeout_s: float = 30):
+    import time as _t
+    deadline = _t.perf_counter() + timeout_s
+    while _t.perf_counter() < deadline:
+        try:
+            for w in conn.windows():
+                try:
+                    if keyword in (w.window_text() or ""):
+                        return w
+                except Exception:      # 句柄在枚举间隙失效（弹窗切换）：跳过
+                    continue
+        except Exception:
+            pass
+        _t.sleep(0.4)
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 场景动作
+
+def load_model(pid: int, model_path: Path, via: str = "import",
+               progress_words: list[str] | None = None,
+               grace_s: float = 12.0) -> dict:
+    """S2：加载模型。via=import（Ctrl+I）| open_project（Ctrl+O，3MF）。
+
+    四要素：start = 点击"打开(O)"时刻；end = 进度弹窗"载入中/加载文件"消失
+    （OCR，精度 ±0.25s）；无进度弹窗时以标题变化或 grace 兜底，证据类型入返回值。
+    """
+    import time as _t
+    import pywinauto.keyboard as kb
+
+    from orca_perf.config import get_settings
+    from orca_perf.driver import ocr
+
+    words = progress_words or get_settings().ui["ocr"]["words"]["load_progress"]
+    model_path = Path(model_path).resolve()   # 相对路径会在文件对话框中按错误目录解析
+    shortcut = "^i" if via == "import" else "^o"
+    dialog_kw = "选择一个或多个文件" if via == "import" else "选择一个文件"
+
+    conn = _connect(pid)
+    main = _focus_main(conn)
+    _t.sleep(0.3)
+    title_before = main.window_text()
+
+    # 快捷键重试：同进程脚本内连续启停实例时，首次按键可能落在已退出的旧焦点上
+    dlg = None
+    for attempt in range(3):
+        _focus_main(conn)
+        _t.sleep(0.2)
+        kb.send_keys(shortcut)
+        dlg = _dialog_by_title(conn, dialog_kw, timeout_s=8)
+        if dlg is not None:
+            break
+    if dlg is None:
+        raise TimeoutError_(f"文件对话框未出现（{dialog_kw}，快捷键重试 3 次）")
+
+    def _w(c):
+        r = c.rectangle()
+        return r.right - r.left
+    edits = [c for c in dlg.descendants()
+             if c.friendly_class_name() == "Edit" and _w(c) > 500]
+    if not edits:
+        raise RuntimeError("文件对话框中未找到文件名输入框")
+    name_edit = max(edits, key=_w)
+    name_edit.set_edit_text(str(model_path))
+    open_btn = next((c for c in dlg.descendants()
+                     if c.friendly_class_name() == "Button"
+                     and "打开" in (c.window_text() or "")), None)
+    if open_btn is None:
+        raise RuntimeError("文件对话框中未找到'打开'按钮")
+
+    t_start = _t.perf_counter()          # 四要素 start：触发加载
+    open_btn.click_input()
+
+    evidence = ""
+    t_end = None
+    deadline = t_start + grace_s
+    seen_progress = False
+    while _t.perf_counter() < deadline:
+        if not seen_progress:
+            try:
+                ocr.wait_appear(words, timeout_s=2.0, poll_s=0.2)
+                seen_progress = True
+                t_end = ocr.wait_disappear(words, timeout_s=120, poll_s=0.2).t_detected
+                evidence = "ocr_progress_gone"
+                break
+            except TimeoutError_:
+                pass
+        if via == "open_project" and main.window_text() != title_before:
+            t_end = _t.perf_counter()
+            evidence = "title_changed"
+            break
+        _t.sleep(0.2)
+    if t_end is None:
+        t_end = _t.perf_counter()
+        evidence = "grace_timeout(无进度弹窗观测)"
+    return {"t_start": t_start, "t_end": t_end,
+            "evidence": evidence, "progress_seen": seen_progress,
+            "title_before": title_before, "title_after": main.window_text()}
+
+
+def trigger_slice(pid: int) -> float:
+    """S3：触发切片（Ctrl+R = 切片单盘）。返回四要素 start。"""
+    import time as _t
+    import pywinauto.keyboard as kb
+    conn = _connect(pid)
+    _focus_main(conn)
+    _t.sleep(0.2)
+    t_start = _t.perf_counter()
+    kb.send_keys("^r")
+    return t_start
+
+
+def wait_slice_done(timeout_s: int = 1800) -> float:
+    """S3 终点：OCR 等待"走线类型"统计面板出现（完成后自动切预览页）。"""
+    from orca_perf.config import get_settings
+    from orca_perf.driver import ocr
+    cfg = (get_settings().ui or {}).get("ocr", {})
+    ocr.configure_low_impact(cfg.get("low_impact_cores", 0))
+    res = ocr.wait_appear(
+        words=cfg.get("words", {}).get("slice_done", ["走线类型"]),
+        timeout_s=timeout_s,
+        poll_s=float(cfg.get("poll_s", 0.25)),
+        region=cfg.get("region"),
+    )
+    return res.t_detected
+
+
+def trigger_export(pid: int, unique_out_path: Path,
+                   timeout_s: float = 60) -> dict:
+    """S4：导出纯 G-code 文件（*.gcode，2026-11-25 实测闭环）。
+
+    机制（源码 MainFrame.cpp 确认）：
+    - "打印"按钮是 split button：左侧 14px 小按钮（m_print_option_btn）
+      弹出选项菜单（打印 / 导出G-code文件）；
+    - 菜单选择"导出G-code文件"后主按钮动作切换（m_print_select=eExportGcode，
+      注意：会话级记忆，重启后复位）；
+    - 再点主体按钮 → "G-code文件另存为："（保存类型默认即 G-code files (*.gcode)）。
+    动作入口坐标经 settings.ui.selectors（print_option_xy / print_btn_xy），
+    窗口需最大化（3072×1920 基准，分辨率不同需校准）。
+    四要素 start = 点击"保存(&S)"时刻；写盘完成由调用方判定。
+    """
+    import time as _t
+    import pywinauto.mouse as mouse
+    from orca_perf.config import get_settings
+    from orca_perf.driver import ocr
+
+    cfg = get_settings().ui["selectors"]
+    conn = _connect(pid)
+    main = _focus_main(conn)          # 内部已强制最大化
+    _t.sleep(0.3)
+
+    # 坐标按「窗口右缘/顶缘偏移」锚定（3072×1920 最大化实测值）：
+    # 工具栏为右侧固定宽度布局，相对右缘的偏移不随屏幕宽度变化
+    dx_opt, dy_opt = cfg.get("print_option_offset", (269, 108))
+    dx_main, dy_main = cfg.get("print_btn_offset", (164, 108))
+    wr = main.rectangle()
+    option_xy = (wr.right - dx_opt, wr.top + dy_opt)
+    main_btn_xy = (wr.right - dx_main, wr.top + dy_main)
+
+    def _ocr_find(word: str):
+        img = ocr.grab(None)
+        for t, b in ocr.get_engine().recognize(img):
+            if word in t.replace(" ", ""):
+                return ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2), t, b
+        return None, None, None
+
+    # ① 打开选项菜单（每次触发都走一遍：选导出是幂等动作，避免依赖会话记忆）
+    menu_item = None
+    for attempt in range(3):
+        mouse.click("left", option_xy)
+        _t.sleep(0.9)
+        center, text, box = _ocr_find("导出")
+        if center:
+            menu_item = (center, text)
+            break
+        _t.sleep(0.5)
+    if menu_item is None:
+        ocr.grab(None).save("data/cache/export_menu_fail.png")
+        raise TimeoutError_(
+            f"导出选项菜单未出现（下拉按钮坐标 {option_xy} 可能需按窗口尺寸校准）"
+        )
+
+    # ② 选择"导出G-code文件"（主按钮动作切换）
+    mouse.click("left", menu_item[0])
+    _t.sleep(0.6)
+
+    # ③ 点主体按钮触发导出
+    mouse.click("left", main_btn_xy)
+    dlg = _dialog_by_title(conn, "G-code文件另存为", timeout_s=timeout_s)
+    if dlg is None:
+        ocr.grab(None).save("data/cache/export_dialog_fail.png")
+        raise TimeoutError_("G-code 另存对话框未出现（主体按钮坐标可能需校准）")
+
+    # ④ 若存在可切的类型 ComboBox（含纯 gcode 项）则强制切换；本通道默认即 *.gcode
+    save_type = ""
+    for c in dlg.descendants():
+        try:
+            if c.friendly_class_name() == "ComboBox" and c.rectangle().top > 900:
+                items = [str(x) for x in c.item_texts()]
+                want = next((i for i, x in enumerate(items)
+                             if "*" in x and "gcode" in x.lower() and "3mf" not in x.lower()),
+                            None)
+                if want is not None:
+                    c.select(want)
+                    _t.sleep(0.3)
+                save_type = (c.window_text() or "").strip() or (items[want] if want is not None else "")
+                if not items:
+                    save_type = save_type or "filename_combo(默认 *.gcode)"
+                break
+        except Exception:
+            continue
+
+    def _w(c):
+        r = c.rectangle()
+        return r.right - r.left
+    edits = [c for c in dlg.descendants()
+             if c.friendly_class_name() == "Edit" and _w(c) > 500
+             and c.rectangle().top > 900]
+    if not edits:
+        raise RuntimeError("另存对话框中未找到文件名输入框")
+    name_edit = max(edits, key=_w)
+    name_edit.set_edit_text(str(unique_out_path))
+    save_btn = next((c for c in dlg.descendants()
+                     if c.friendly_class_name() == "Button"
+                     and "保存" in (c.window_text() or "")), None)
+    if save_btn is None:
+        raise RuntimeError("另存对话框中未找到'保存'按钮")
+
+    t_start = _t.perf_counter()            # 四要素 start：触发导出写盘
+    save_btn.click_input()
+    return {"t_start": t_start, "out_path": str(unique_out_path),
+            "channel": "option_menu_export", "menu_item": menu_item[1],
+            "save_type": save_type}
+
+
+# ---------------------------------------------------------------------------
+# S7 辅助动作
+
+def nudge_layer_height(pid: int, value: str = "0.205") -> str:
+    """参数微调触发重算（防源码跳过已切盘）：修改左面板「层高」输入框并回车。
+
+    返回实际写入值。找不到控件时抛错（调用方应将该轮标记为无法证明重算）。
+    """
+    import pywinauto.keyboard as kb
+    conn = _connect(pid)
+    main = _focus_main(conn)
+    target = None
+    for c in main.descendants():
+        try:
+            if c.friendly_class_name() == "Edit":
+                r = c.rectangle()
+                if (c.window_text() or "").strip() in ("0.2", "0.20", "0.205") and                         r.left < 600 and (r.right - r.left) < 200:
+                    target = c
+                    break
+        except Exception:
+            continue
+    if target is None:
+        raise RuntimeError("未找到「层高」输入框（左侧参数面板），无法执行参数微调")
+    # 键盘路径写入 + 读回校验（set_edit_text 对 wx SpinCtrl 偶发不提交）
+    target.click_input()
+    kb.send_keys("^a")
+    kb.send_keys(value)
+    kb.send_keys("{ENTER}")
+    import time as _t
+    _t.sleep(0.4)
+    actual = (target.window_text() or "").strip()
+    if actual != value:
+        # 退一步：在控件上按 Up/Down 尝试步进提交，再读回
+        target.set_edit_text(value)
+        kb.send_keys("{ENTER}")
+        _t.sleep(0.4)
+        actual = (target.window_text() or "").strip()
+    if actual != value:
+        raise RuntimeError(f"层高微调未生效（期望 {value}，读回 '{actual}'）")
+    return actual
+
+
+def rotate_viewport(pid: int, seconds: float = 15.0, radius: int = 260,
+                    steps_per_rev: int = 24, rps: float = 0.5) -> None:
+    """驱动 3D 视口匀速旋转（FPS 场景用）：按住左键在视口中心画圆。"""
+    import math
+    import time as _t
+    import pywinauto.mouse as mouse
+    conn = _connect(pid)
+    main = _focus_main(conn)
+    r = main.rectangle()
+    cx = (r.left + r.right) // 2
+    cy = (r.top + r.bottom) // 2
+    start = _t.perf_counter()
+    mouse.press(button="left", coords=(cx + radius, cy))
+    i = 0
+    try:
+        while _t.perf_counter() - start < seconds:
+            ang = 2 * math.pi * i / steps_per_rev
+            mouse.move(coords=(int(cx + radius * math.cos(ang)),
+                               int(cy + radius * math.sin(ang))))
+            i += 1
+            _t.sleep(1.0 / (steps_per_rev * rps))
+    finally:
+        mouse.release(button="left")
+
+
+def goto_prepare_tab(pid: int) -> None:
+    """切回「准备」页（长稳每轮切片前调用，避免预览页残留面板伪造终点）。"""
+    conn = _connect(pid)
+    # UIA：页签为 Pane，标题含"准备"
+    try:
+        from pywinauto import Application
+        uia = Application(backend="uia").connect(process=pid, timeout=10)
+        win = uia.window(title_re=".*Snapmaker Orca.*")
+        for c in win.descendants(control_type="Pane"):
+            try:
+                if "准备" in (c.window_text() or ""):
+                    c.click_input()
+                    return
+            except Exception:
+                continue
+    except Exception:
+        pass
+    # 坐标兜底（最大化 3072×1920：准备页签中心 ≈ (168, 90)）
+    import pywinauto.mouse as mouse
+    import time as _t
+    mouse.click("left", (168, 90))
+    _t.sleep(0.3)

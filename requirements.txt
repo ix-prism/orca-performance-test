@@ -1,0 +1,8 @@
+psutil>=5.9
+pywinauto>=0.6.8
+mss>=9.0
+winocr>=0.3
+PyYAML>=6.0
+pytest>=7.0
+# 可选：飞书多维表格同步（report/feishu_sync.py）
+# lark-oapi>=1.4.0

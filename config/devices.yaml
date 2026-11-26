@@ -1,0 +1,38 @@
+# 设备清单与环境指纹登记 —— 对应方案 3.1 / 3.3
+# memory.speed 为实际运行值（任务管理器"速度"），非标称值；TODO 项待实机采集后回填。
+devices:
+  - id: pt_work_pc
+    role: windows_primary
+    hostname: pt_work_pc
+    cpu: "AMD Ryzen 7 260"
+    gpu: "Radeon 780M"
+    ram_gb: 32
+    memory:
+      speed_mt_s: 7500          # 实测运行值（ConfiguredClockSpeed）
+    disk: "YMTC YMSS2ED08D25MC"
+    os: "Windows 11 (build 26200)"
+    notes: >-
+      核心基线采集机。注意：装有 Oray/GameViewer 虚拟显示驱动（远程控制），
+      渲染帧率与 GPU 指标测试前须确认虚拟显示器未激活（方案 3.2 环境管控）。
+  - id: desktop-hrd69ua
+    role: windows_primary
+    hostname: DESKTOP-HRD69UA
+    cpu: "AMD Ryzen 7 9700X"
+    gpu: "Radeon Graphics"
+    ram_gb: 32
+    memory:
+      speed_mt_s: null        # TODO 实机采集
+    disk: "Kingston SNV3S1000G 1TB"
+    os: "Windows 11"
+    notes: 核心基线采集机，双机交叉验证
+  - id: laptop-52lf7vph
+    role: low_spec_reference   # 低配真机参考，不进主基线（方案 3.1）
+    hostname: LAPTOP-52LF7VPH
+    cpu: "Intel i5-13420H"
+    gpu: "Intel UHD"
+    ram_gb: 16
+    memory:
+      speed_mt_s: null        # TODO 实机采集
+    disk: "1TB SSD"
+    os: "Windows 11"
+    notes: OOM 边界与低配端到端参考（批次二一次性采集，插电+高性能模式管控）

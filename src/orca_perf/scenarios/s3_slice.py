@@ -1,0 +1,39 @@
+"""S3 切片速度场景 —— Ctrl+R（切片单盘）+ OCR 完成判据（方案 5.4）。
+
+四要素：start = Ctrl+R 触发时刻；end = 右侧"走线类型"统计面板出现
+（完成后自动切预览页，面板出现即完成，OCR 精度 +84ms 级）；
+成功证据 = 面板可见（"走线类型"文本）；超时 = 1800s（yaml）。
+
+状态型双终点（结果可导出/预览可交互）需 UIA 状态读取，接入后替换——
+当前实现以实测可判定信号为准并在 metrics 中记录所用证据。
+"""
+from __future__ import annotations
+
+import time
+
+from orca_perf.core.storage import TimingEvent
+from orca_perf.driver import app as dapp
+from orca_perf.scenarios.base import Scenario, ScenarioContext, ScenarioResult
+
+
+class S3Slice(Scenario):
+    scenario_id = "S3"
+
+    def execute(self, ctx: ScenarioContext) -> ScenarioResult:
+        store, fe = ctx.store, ctx.four_elements
+        pid = int(ctx.params["pid"])
+        try:
+            t_start = dapp.trigger_slice(pid)          # 四要素 start（Ctrl+R）
+            store.append_event(TimingEvent("start", t_start, time.time(), detail="Ctrl+R"))
+            t_end = dapp.wait_slice_done(timeout_s=fe.timeout_s)
+            store.append_event(TimingEvent("end", t_end, time.time(),
+                                           detail="ocr_toolpath_stats_appeared"))
+            duration_ms = (t_end - t_start) * 1000
+            return ScenarioResult(
+                ok=True, duration_ms=round(duration_ms, 2),
+                metrics={
+                    "end_evidence": "ocr_toolpath_stats_appeared",
+                    "ocr_precision_note": "完成判定为面板出现（+半个轮询周期 0.25s）",
+                })
+        except Exception as e:
+            return ScenarioResult(ok=False, failure=str(e))

@@ -1,0 +1,134 @@
+# 场景定义 S1–S7 —— 对应方案第 5 章
+# 四要素（five elements 中的四项）为每个计时场景的强制字段：start / end / evidence / timeout_s
+# end 支持多里程碑（列表）；evidence 为成功证据判定方式。
+scenarios:
+  S1:
+    name: 启动速度
+    four_elements:
+      start: process_create
+      end: [window_visible, window_interactive]     # 双里程碑分别记录
+      evidence: log_banner_and_window_state
+      timeout_s: 120
+    variants: [cold, warm, with_file]               # 冷启/热启/带文件启动（首装向导与日常启动分别建档）
+    metrics: [duration_ms, cpu_peak_mb, mem_peak_mb]
+
+  S2:
+    name: 模型加载速度
+    four_elements:
+      start: import_event                            # 菜单命令或拖拽释放
+      end: [load_progress_closed]                    # 自绘控件按 blackbox 替代信号判定
+      evidence: object_list_face_count_match         # 对象出现且面数与样本登记一致
+      timeout_s: 600
+    matrix: {samples: M1-M8, paths: [menu, drag], cache: [cold, hot]}
+    metrics: [duration_ms, cpu_peak, mem_peak, resident_delta_mb]
+    extra: record_tessellation_deviation_for_step    # M8 记录曲面细分偏差设置
+
+  S3:
+    name: 切片速度
+    four_elements:
+      start: slice_trigger                          # Ctrl+R（切片单盘），已实测
+      # 实测终点（2026-11-25）：完成后自动切到预览页 + 右侧出现"走线类型"统计面板（OCR）
+      # 状态型双终点 result_exportable / preview_interactive 待 UIA 可见后替换（风险表跟踪）
+      end: [slice_stats_appeared]
+      evidence: toolpath_stats_visible
+      timeout_s: 1800
+    guard: verify_reslice                            # 防跳盘：参数微调触发重算 + 产物时间戳更新为准入条件
+    multi_plate: single_plate_primary                # M6 以单盘口径为主判据，全盘为参考
+
+  S4:
+    name: G-code 与工程导出
+    four_elements:
+      start: export_trigger                          # Ctrl+G → "切片文件另存为"，已实测
+      end: [unique_path_write_complete]              # 本轮唯一新路径文件写入完成（非"2 秒不变"）
+      evidence: gcode_parseable_with_target_plate
+      timeout_s: 600
+    note: 确认弹窗等待移出计时窗口；另记产物体积与写盘吞吐
+
+  S5:
+    name: 运行时资源占用
+    sub_scenarios:
+      idle_10min:      {desc: 空载静置采样}
+      render_load:     {desc: M2 加载后视角旋转 5 分钟}
+      compute_load:    {desc: M7 满盘切片全程（覆盖峰值区间）}
+      multi_instance:  {desc: 2/4 实例并行，按 PID 归属采样}
+      memory_gradient: {desc: 0/25/50/75% 预占用档（条件悬崖档 80–85%），每档仅跑启动+M7 切片}
+      cpu_core_limit:  {desc: 亲和性 4 核 vs 全核，与内存梯度解耦}
+    attribution: per_instance_pid                     # 多开按 PID 与创建时间归属
+
+  S6:
+    name: UI 对话框响应（低优先级，批次三）
+    four_elements:
+      start: control_invoked
+      end: [dialog_first_frame_interactive]
+      evidence: dialog_handle_state
+      timeout_s: 30
+    repeat: 10
+
+  S7:
+    name: 扩展场景
+    sub_scenarios:
+      fps:            {desc: M3 匀速旋转，Intel PresentMon（应用提交帧率口径）}
+      long_stability: {desc: 连续 30 次满盘切片循环起步；每轮验证确实重算；同完成/静置时点采内存}
+      big_gcode_view: {desc: M9 查看器加载与滚动}
+      low_spec_ref:   {desc: LAPTOP-52LF7VPH 一次性采集；与主力机 75% 内存档用同一 M7 工程对照}
+
+
+  # S7 子场景（独立注册，含四要素）
+  S7_LS:
+    name: 长稳与内存泄漏（连续满盘切片循环）
+    four_elements:
+      start: nudge_and_slice_trigger   # 每轮：参数微调（层高 0.2↔0.205）→ Ctrl+R
+      end: [slice_stats_appeared]      # 每轮「走线类型」面板出现
+      evidence: per_cycle_duration_gt_threshold_and_mem_series  # 重算验证 + 同点内存序列
+      timeout_s: 7200
+  S7_FPS:
+    name: 渲染帧率（PresentMon）
+    four_elements:
+      start: rotate_start
+      end: [rotate_end_and_capture_done]
+      evidence: presentmon_csv_parsed   # MsBetweenPresents → 中位 FPS / 1% low
+      timeout_s: 600
+
+  # S5 子场景（独立注册，含四要素）
+  S5_IDLE:
+    name: 空载资源占用
+    four_elements:
+      start: app_ready
+      end: [idle_sampling_done]        # 静置 N 秒采样完成（默认 600s）
+      evidence: steady_state_sampling_summary
+      timeout_s: 1200
+  S5_RENDER:
+    name: 渲染负载资源
+    four_elements:
+      start: rotate_start
+      end: [rotate_and_sampling_done]  # 旋转 N 秒（默认 300s）+ 采样汇总
+      evidence: sampling_summary
+      timeout_s: 1200
+  S5_COMPUTE:
+    name: 计算负载资源（切片）
+    four_elements:
+      start: slice_trigger
+      end: [slice_stats_appeared]
+      evidence: sampling_peak_interval
+      timeout_s: 1800
+  S5_MULTI:
+    name: 多开资源（2/4 实例）
+    four_elements:
+      start: concurrent_slice_triggers
+      end: [all_instances_cpu_quiet]   # 多窗口 OCR 不可分，降级为 CPU 静默证据
+      evidence: per_instance_and_aggregate_sampling
+      timeout_s: 2400
+  S5_GRADIENT:
+    name: 内存预占用梯度（0/25/50/75%）
+    four_elements:
+      start: tier_cycle_start
+      end: [all_tiers_done]            # 每档：预占用→启动+切片→记录 GradientRecord→释放
+      evidence: gradient_record_and_sampling
+      timeout_s: 7200
+  S5_CORES:
+    name: CPU 可用核限制（4 核 vs 全核）
+    four_elements:
+      start: core_limit_slice
+      end: [core_compare_done]
+      evidence: affinity_applied_and_slice_durations
+      timeout_s: 3600

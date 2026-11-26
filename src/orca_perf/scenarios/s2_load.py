@@ -1,0 +1,45 @@
+"""S2 模型加载速度场景 —— Ctrl+I 导入 / Ctrl+O 打开工程（方案 5.3）。
+
+四要素（yaml 声明）：start = 触发加载（点"打开(O)"）；end = 进度弹窗
+"载入中/加载文件"消失（OCR，精度 ±0.25s 轮询）；成功证据 = 进度弹窗观测
++（打开工程时）窗口标题变化；超时 = 600s（yaml）。
+
+真实边界：小文件可能闪一下就过，OCR 可能捕不到进度窗——此时终点以
+grace/标题变化兜底，evidence 字段如实记录所用信号（数据可信旁证）。
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from orca_perf.core.storage import TimingEvent
+from orca_perf.driver import app as dapp
+from orca_perf.scenarios.base import Scenario, ScenarioContext, ScenarioResult
+
+
+class S2Load(Scenario):
+    scenario_id = "S2"
+
+    def execute(self, ctx: ScenarioContext) -> ScenarioResult:
+        store, fe = ctx.store, ctx.four_elements
+        pid = int(ctx.params["pid"])
+        model = Path(ctx.params["model"]).resolve()
+        via = ctx.params.get("via", "import")
+        try:
+            r = dapp.load_model(pid, model, via=via)
+            store.append_event(TimingEvent(
+                "start", r["t_start"], time.time(), detail=f"via={via} model={model.name}"))
+            store.append_event(TimingEvent(
+                "end", r["t_end"], time.time(), detail=r["evidence"]))
+            duration_ms = (r["t_end"] - r["t_start"]) * 1000
+            return ScenarioResult(
+                ok=True, duration_ms=round(duration_ms, 2), pid=None,
+                metrics={
+                    "end_evidence": r["evidence"],
+                    "progress_seen": r["progress_seen"],
+                    "title_before": r["title_before"],
+                    "title_after": r["title_after"],
+                    "ocr_precision_s": 0.25,   # 终点判定精度（±半周期）
+                })
+        except Exception as e:
+            return ScenarioResult(ok=False, failure=str(e), pid=None)

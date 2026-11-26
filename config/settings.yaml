@@ -1,0 +1,80 @@
+# 全局设置 —— 对应方案 3.x / 5.x / 6.x / 7.2
+orca:
+  # TODO: 确认被测版本安装路径（记录版本号与渠道，方案 3.3）
+  exe_path: "D:/ruanjian/orca/Snapmaker_Orca/snapmaker-orca.exe"
+  datadir: "%APPDATA%/Snapmaker_Orca"     # 日志与用户配置目录（方案 2.1）
+  process_names: ["snapmaker-orca.exe", "Snapmaker_Orca.exe"]
+  startup:
+    visible_timeout_s: 120                # S1 四要素：超时记失败不静默重试
+  single_instance_pref_check: true        # 多开前确认「仅允许一个实例」关闭
+
+paths:
+  data_root: "data"                       # 本地原始数据根（run_id 目录）
+  workdir: "data/cache/work"              # 测试工作副本目录（从只读样本库复制）
+
+sampling:                                 # 监控层（方案 5.1 口径）
+  interval_s: 1.0
+  gpu_enabled: true                       # typeperf/PDH 采集 GPU 引擎利用率
+  gpu_counter: "\\GPU Engine(*)\\Utilization Percentage"
+
+# 7.2 回归判定阈值（与方案表一致；试采校准后可细化到各场景）
+thresholds:
+  time:      { yellow_pct: 5,  red_pct: 10, p90_retest_pct: 15 }  # P90 小样本不单独触线，触发交替复测
+  memory:    { yellow_pct: 3,  red_pct: 5 }
+  cpu_gpu:   { observe_from_pct: 5, red_pct: 20 }                  # 5–20% 观察区=诊断信号，红线须耗时/产物佐证
+  fps:       { observe_from_pct: 5, red_pct: 20 }
+
+# 6.1 分层样本量
+sample_sizes:
+  screening: 5            # 每版本回归初筛
+  baseline_v1: 10         # 基线 v1 建立（一次性刻画自然波动）
+  retest_add: 5           # 命中阈值时交替复测每侧追加
+  tail_p90_min: 20        # 需要 P90 尾延迟结论的场景单独加测
+  cv_retest_pct: 10       # CV 超过 10% 触发交替复测取证（而非直接作废）
+
+# 5.6 资源受限实验
+stress:
+  memory_gradient_pct: [0, 25, 50, 75]    # 绝对可用内存设档；80–85 为条件悬崖档
+  cliff_probe_pct: [80, 85]               # 仅当 75% 档无明显劣化时追加
+  lock_pages: true                        # VirtualLock 锁页，防止被换出
+  cpu_core_limits: [4]                    # 亲和性限制档（null=全核）
+
+cold:
+  settle_s: 30                            # 冷态准备后等待后台稳定
+  rammap_exe: ""                          # RAMMap 路径（配置后自动清 standby；否则需重启）
+  prep_verify_before_cold: true           # 顺序铁律：副本+校验必须在冷态准备之前
+
+# 日志阶段拆解关键字（解析层校准入口，方案 5.4"待验证项"）：
+# 试采实测后在此覆盖/补充默认表（parser/logparse.DEFAULT_STAGE_PATTERNS）
+log_stages: {}
+#  slice_start: "restart background"
+#  slice_done: "slicing.*completed"
+
+ui:
+  # TODO(blackbox): 以下选择器需按 orca-blackbox 仓库 UIA 走查结论填写/替换
+  selectors:
+    main_window_title_re: ".*Snapmaker Orca.*"
+    import_menu: "TODO"
+    slice_button: "TODO"
+    export_gcode_menu: "TODO"
+    export_confirm_dialog: "TODO"
+    progress_dialog_re: "TODO"
+    # 坐标锚定方式：相对「窗口右缘/顶缘」的像素偏移（最大化 3072×1920 实测：
+    # 下拉小按钮 269/108，主体按钮 164/108）。框架会强制最大化并按运行时
+    # 窗口矩形换算；换 DPI 缩放（如 150%）时需按比例重标一次。
+    print_option_offset: [269, 108]
+    print_btn_offset: [164, 108]
+    presentmon_exe: ""        # S7 帧率工具（空=查 PATH；winget install --id Intel.PresentMon）
+
+  # OCR 信号源（UIA 不可见自绘控件的 fallback；桥路线已评估不可行，不采用）
+  ocr:
+    language: "zh-Hans-CN"
+    poll_s: 0.25              # 轮询周期 = 消失型终点的判定精度上限（±半个周期）
+    timeout_s: 600            # OCR 等待器独立超时（与场景四要素超时一致）
+    region: null              # 搜索区域 {"left","top","width","height"}；null=主屏全屏（限定区域可提速）
+    low_impact_cores: 0       # >0 时 OCR 进程绑末尾 N 核（避免抢占被测进程）
+    words:
+      # 已按实测录屏校准（2026-11-25）：进度弹窗标题"载入中..."、正文"加载文件: xxx"
+      load_progress: ["载入中", "加载文件"]
+      # 切片完成判据（实测 2026-11-25）：完成后自动切到预览页，右侧出现"走线类型"统计面板
+      slice_done: ["走线类型"]

@@ -1,0 +1,30 @@
+# 样本登记 M1–M9 —— 对应方案 4.1 样本设计矩阵
+# TODO 项随样本库建设录入；登记后参与每轮校验（sha256 + 面数交叉核对）。
+samples:
+  M1: {name: 小文件,      spec: "体积<5MB，面数<10万",        formats: [STL, 3MF], path: "cases/models/M1/M1_small.stl", sha256: "8dfb732fd43fdc3547aa776f722c313c9a4325a95dd982da4364056a9898f6b5", faces: 65536}
+  M2: {name: 中等文件,    spec: "5–50MB，10–50万面",          formats: [STL, 3MF], path: "cases/models/M2/M2_medium.stl", sha256: "3f8c5b2b231f1f29115d6ac0cda6fed29ba0805dd5335d32a9702e99f215af4f", faces: 490000}
+  M3: {name: 大文件,      spec: ">100MB 或 100–300万面",      formats: [3MF],      path: "cases/models/M3/M3_big.3mf", sha256: "1c944f73c3a0bfd38079df5f4c1e5e47a71cf50d635add1c4374ea0c58c38d9e", faces: 1000000}
+  M4: {name: 超高面数,    spec: "300万–1000万面",             formats: [OBJ, 3MF], path: "cases/models/M4/M4_highfaces.obj", sha256: null, faces: null}
+  M5: {name: 复杂几何,    spec: "薄壁/晶格多孔/大量悬垂",      formats: [STL],      path: "cases/models/M5/M5_complex.stl", sha256: "152bacdd8f42e9f309bee8bb974a5fd1fea8e90c265dabc16ccf95c5d75805a9", faces: 648}
+  M6:
+    name: 多盘工程
+    spec: "单个 3MF 含 10 盘（含空盘）"
+    formats: [3MF]
+    path: "cases/projects/M6_multiplate.3mf"
+    sha256: null
+    main_plate: null          # TODO: 指定主测非空盘盘号（防空盘假快）
+    expected_objects: null    # TODO: 预期可打印对象数（每轮核对）
+  M7: {name: 满盘工程,    spec: "单盘摆满 30+ 小件（铺满全盘）", formats: [3MF],    path: "cases/projects/M7_fullplate.3mf", sha256: "ec83d45ef09a9fbe9420022ad53eeee3c1ae6f6bcf63cf0f3720c3b6109cd23d", faces: 100352}
+  M8:
+    name: STEP 源文件
+    spec: "中等复杂度 B-rep 装配"
+    formats: [STEP]
+    path: "cases/models/M8/M8_assembly.step"
+    sha256: null
+    tessellation_deviation: null   # TODO: 记录导入时的曲面细分偏差设置
+  M9: {name: 大 G-code,   spec: ">100MB 切片产物",             formats: [gcode],    path: "cases/models/M9/M9_large.gcode", sha256: null, faces: null}
+
+# 切片配置入库（4.2）：统一 preset 导出的 JSON，参与哈希校验防参数漂移
+preset:
+  path: null                # TODO: preset JSON 路径
+  sha256: null

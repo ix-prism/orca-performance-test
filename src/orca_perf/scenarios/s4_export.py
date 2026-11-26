@@ -1,0 +1,55 @@
+"""S4 G-code 导出场景 —— Ctrl+G → 唯一路径写入完成（方案 5.5）。
+
+四要素：start = 点"保存(&S)"时刻；end = 本轮唯一新路径文件写入完成
+（文件出现且句柄释放、大小稳态；「连续 2 秒不变」仅作辅助探测）；
+成功证据 = 产物可解析且含运动刀路段（gcode_check，在计时窗口外执行）；
+超时 = 600s（yaml）。确认弹窗等待移出计时窗口。
+"""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from orca_perf.core.storage import TimingEvent
+from orca_perf.driver import app as dapp
+from orca_perf.driver import signals
+from orca_perf.parser import gcode_check
+from orca_perf.scenarios.base import Scenario, ScenarioContext, ScenarioResult
+
+
+class S4Export(Scenario):
+    scenario_id = "S4"
+
+    def execute(self, ctx: ScenarioContext) -> ScenarioResult:
+        store, fe = ctx.store, ctx.four_elements
+        pid = int(ctx.params["pid"])
+        sample = ctx.params.get("sample", "sample")
+        out_dir = Path(ctx.params["out_dir"])
+        out_dir.mkdir(parents=True, exist_ok=True)
+        # 标准导出通道为纯 G-code 文件（*.gcode）；Ctrl+G 通道的 .gcode.3mf 封装不使用
+        unique_path = out_dir / f"{sample}_{time.strftime('%H%M%S')}_{store.run_id[-6:]}.gcode"
+        try:
+            r = dapp.trigger_export(pid, unique_path, timeout_s=fe.timeout_s)
+            store.append_event(TimingEvent("start", r["t_start"], time.time(),
+                                           detail=f"Ctrl+G out={unique_path.name}"))
+            t_end = signals.wait_file_write_complete(unique_path, timeout_s=fe.timeout_s)
+            store.append_event(TimingEvent("end", t_end, time.time(),
+                                           detail="unique_path_write_complete"))
+            duration_ms = (t_end - r["t_start"]) * 1000
+
+            # 成功证据（计时窗口外）：产物可解析且含目标盘有效刀路
+            chk = gcode_check.check(unique_path)
+            metrics = {
+                "out_path": str(unique_path),
+                "size_mb": chk.size_mb,
+                "motion_segments": chk.motion_segments,
+                "has_end_mark": chk.has_end_mark,
+            }
+            if not chk.ok:
+                return ScenarioResult(ok=False,
+                                      failure=f"产物校验未过: {chk.reason}",
+                                      metrics=metrics)
+            return ScenarioResult(ok=True, duration_ms=round(duration_ms, 2),
+                                  metrics=metrics)
+        except Exception as e:
+            return ScenarioResult(ok=False, failure=str(e))
