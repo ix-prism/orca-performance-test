@@ -17,19 +17,20 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 ## 场景与命令总览
 
 `run.bat` = `PYTHONPATH=src python -m orca_perf.cli`。冒烟调试时加 `--min-free-gb 3.0`
-放宽内存门槛；**正式基线保持默认 8GB**。
+放宽内存门槛（`run`/`suite`/`run-s1` 均支持）；自检任一项不通过即中止本轮、数据作废
+（冷测/帧率另需管理员终端）；**正式基线保持默认 8GB**。
 
 | 场景 | 命令 | 前提 / 典型耗时 |
 |---|---|---|
 | 环境检查 | `run.bat precheck` / `fingerprint --check` / `samples --verify` | — |
-| **S1 启动** | `run.bat run-s1 --cache hot -n 5`<br>带文件：加 `--with-file <3mf>`<br>冷启动：`--cache cold` | 冷启动需配置 RAMMap（未配置会被拒绝）｜热启动 ~16s/次 |
+| **S1 启动** | `run.bat run-s1 --cache hot -n 5`<br>带文件：加 `--with-file <3mf>`<br>冷启动：`--cache cold`（需管理员终端） | 冷启动需 RAMMap 且进程已提权（未提权会被前置拒绝，防 UAC 挂起）｜热启动 ~16s/次 |
 | **S2 加载** | `run.bat run --scenario S2 --model <模型>` | 终点＝「载入中」进度窗 OCR 消失｜M2 ~2–3s |
 | **S3 切片** | `run.bat run --scenario S3 --model <模型>` | 自动预加载｜终点＝「走线类型」面板出现｜M2 ~4s / M7 ~30s |
 | **S4 导出** | `run.bat run --scenario S4 --model <模型> --out-dir <目录>` | 自动预加载+预切片｜产物纯 `*.gcode` 并校验 |
 | **矩阵采样** | `run.bat suite --scenario S2 --samples M1,M2,M7 --repeat 5` | 多样本×多次、每次全新实例、自动 n/中位/P90/CV |
 | **S5 资源** | `run.bat run --scenario S5_IDLE --duration 600`<br>`S5_RENDER`（旋转，~300s）｜`S5_COMPUTE`（切片峰值）<br>`S5_MULTI --instances 2`｜`S5_GRADIENT --tiers 0,25,50,75`｜`S5_CORES --cores 4` | 梯度全档需 ≥30GB 可用内存的干净环境 |
 | **S7 长稳** | `run.bat run --scenario S7_LS --cycles 30` | 30 轮约 2–3h；3 轮快验 `--cycles 3`；泄漏结论需 n≥10 |
-| **S7 帧率** | `run.bat run --scenario S7_FPS --seconds 15` | 需安装 PresentMon（缺失时带指引报错） |
+| **S7 帧率** | `run.bat run --scenario S7_FPS --seconds 15` | 需 PresentMon Console + 管理员/Performance Log Users 组（缺失时原文报错并留 stderr） |
 | 试采全链 | `python scripts/run_trial.py` | 两轮 M2 + 一轮 M7，自动生成 MD 报告 |
 | 基线与判定 | `run.bat baseline --name v1 --run-ids <id,…>`<br>`run.bat compare --baseline data/baselines/v1.json` | 三层基线（v1/approved/candidate）＋黄红线判定 |
 | 回归自检 | `pytest tests/ -q`（37 项，不启动 Orca）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
@@ -64,7 +65,7 @@ python scripts/run_trial.py        # → data/reports/试采报告_*.md
 
 ---
 
-## 能力状态（2026-11-25）
+## 能力状态（2026-11-26）
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
@@ -74,7 +75,7 @@ python scripts/run_trial.py        # → data/reports/试采报告_*.md
 | S4 导出 | ✅ | 打印按钮左侧下拉→导出G-code文件→纯 `*.gcode`（Windows 保存框会补 .3mf 的坑已规避） |
 | S5 资源（6 子场景） | ✅ 快验通过 | 采样含全部子进程；多开完成判据降级为 CPU 静默（证据字段标注） |
 | S6 对话框 | ⏸ 批次三 | 低优先级 |
-| S7 长稳 / 帧率 | ✅ / ✅代码就绪 | 长稳 30 轮约 2–3h；帧率待装 PresentMon |
+| S7 长稳 / 帧率 | ✅ / ✅代码就绪 | 长稳 30 轮约 2–3h；帧率 CLI 已适配 PresentMon 2.x，待管理员终端实跑采样 |
 | 判定链路 | ✅ | 黄线观察区红线、小样本 P90 复测、资源佐证终判 |
 | 飞书同步 | ⏸ 占位 | 待应用凭据与多维表格 token |
 
@@ -121,8 +122,9 @@ data/         runs/（原始数据）· baselines/ · reports/ · cache/
 
 | 项 | 说明 |
 |---|---|
-| RAMMap | 冷测前提：`settings.yaml cold.rammap_exe` |
-| PresentMon | 帧率前提：`winget install --id Intel.PresentMon` |
+| 管理员终端 | 冷测（RAMMap -E）与 S7 帧率（PresentMon ETW）需以管理员身份运行 `run.bat`；非提升时框架前置拒绝并给指引 |
+| RAMMap | 已装（`winget install --id Microsoft.Sysinternals.RAMMap`），`settings.yaml cold.rammap_exe` 已配置 |
+| PresentMon | 已装 Console 版（`winget install --id Intel.PresentMon.Console`），已配置路径；采样需管理员或 Performance Log Users 组 |
 | 环境整改 | 批次一基线前提：≥8GB 可用、虚拟显示器处置、Defender 白名单、高性能电源 |
 | 资产遗留 | M6 需 Orca 一次组装并登记；M8 需 CAD 导出；preset 入库 |
 | 飞书同步 | 待凭据与建表 |

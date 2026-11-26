@@ -81,6 +81,19 @@ def _check_disk(path: str = ".") -> PrecheckItem:
     )
 
 
+def _check_privilege() -> PrecheckItem:
+    """权限信息项（不拦截常规场景）：冷测 RAMMap 与 S7 帧率 PresentMon 需管理员。"""
+    try:
+        import ctypes
+        admin = bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        admin = False
+    return PrecheckItem(
+        "权限级别", True,
+        "管理员（冷测/帧率可执行）" if admin
+        else "标准用户（冷测 RAMMap / S7 帧率 PresentMon 需管理员终端）")
+
+
 def _check_orca_leftover(process_names: list[str],
                          allow_pids: set[int] | None = None) -> PrecheckItem:
     allowed = allow_pids or set()
@@ -105,6 +118,7 @@ def run(process_names: list[str], workdir: str = ".",
             _check_ac_power(),
             _check_free_mem(min_free_mem_gb),
             _check_disk(workdir),
+            _check_privilege(),
             _check_orca_leftover(process_names, allow_pids),
             PrecheckItem("后台进程数", True, f"{len(psutil.pids())} 个（记录在案，供漂移对比）"),
         ]

@@ -41,7 +41,9 @@ stress:
 
 cold:
   settle_s: 30                            # 冷态准备后等待后台稳定
-  rammap_exe: ""                          # RAMMap 路径（配置后自动清 standby；否则需重启）
+  # RAMMap -E 清 standby（需管理员；非提升进程会被前置拒绝而非挂起）
+  # winget install --id Microsoft.Sysinternals.RAMMap；留空则按 PATH/winget 包目录自动发现
+  rammap_exe: "%LOCALAPPDATA%/Microsoft/WinGet/Packages/Microsoft.Sysinternals.RAMMap_Microsoft.Winget.Source_8wekyb3d8bbwe/RAMMap64.exe"
   prep_verify_before_cold: true           # 顺序铁律：副本+校验必须在冷态准备之前
 
 # 日志阶段拆解关键字（解析层校准入口，方案 5.4"待验证项"）：
@@ -64,7 +66,9 @@ ui:
     # 窗口矩形换算；换 DPI 缩放（如 150%）时需按比例重标一次。
     print_option_offset: [269, 108]
     print_btn_offset: [164, 108]
-    presentmon_exe: ""        # S7 帧率工具（空=查 PATH；winget install --id Intel.PresentMon）
+    presentmon_exe: "%LOCALAPPDATA%/Microsoft/WinGet/Packages/Intel.PresentMon.Console_Microsoft.Winget.Source_8wekyb3d8bbwe/presentmon.exe"
+    # S7 帧率工具（留空=查 PATH/winget 包目录；winget install --id Intel.PresentMon.Console）
+    # 运行时需管理员或 Performance Log Users 组，缺失权限时 access denied 原文入 result
 
   # OCR 信号源（UIA 不可见自绘控件的 fallback；桥路线已评估不可行，不采用）
   ocr:

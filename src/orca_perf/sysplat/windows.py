@@ -3,10 +3,42 @@ from __future__ import annotations
 
 import ctypes
 import json
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
 from orca_perf.sysplat.base import ColdPrepResult, PlatformAdapter
+
+
+def is_admin() -> bool:
+    """当前进程是否已提升（RAMMap -E 与 PresentMon ETW 会话都需要）。"""
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def find_rammap(configured: str = "") -> str:
+    """按「配置 → PATH 别名 → winget 包目录」顺序定位 RAMMap。
+
+    winget 安装会写用户 PATH，但已运行的 shell 环境块不会刷新，
+    因此这里显式扫 %LOCALAPPDATA%/Microsoft/WinGet/Packages 兜底。
+    """
+    exe = os.path.expandvars(configured or "")
+    if exe and Path(exe).exists():
+        return exe
+    for name in ("rammap", "RAMMap", "RAMMap64"):
+        found = shutil.which(name)
+        if found:
+            return found
+    base = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Packages"
+    for pat in ("Microsoft.Sysinternals.RAMMap_*/RAMMap64.exe",
+                "Microsoft.Sysinternals.RAMMap_*/RAMMap.exe"):
+        hit = next(iter(base.glob(pat)), None) if base.exists() else None
+        if hit:
+            return str(hit)
+    return ""
 
 
 class WindowsAdapter(PlatformAdapter):
@@ -15,14 +47,38 @@ class WindowsAdapter(PlatformAdapter):
     # ---- 冷态：RAMMap 清 standby 列表；未配置则提示重启 --------------------
     def cold_cache_prep(self, settle_s: int, rammap_exe: str = "") -> ColdPrepResult:
         import time
-        if rammap_exe and Path(rammap_exe).exists():
-            subprocess.run([rammap_exe, "-E"], check=False, timeout=120)
-            time.sleep(settle_s)
-            return ColdPrepResult("rammap_empty_standby", True)
-        return ColdPrepResult(
-            "reboot_required", False,
-            "未配置 RAMMap（settings.yaml cold.rammap_exe）：冷测前需重启系统后继续",
-        )
+        exe = find_rammap(rammap_exe)
+        if not exe:
+            return ColdPrepResult(
+                "reboot_required", False,
+                "未找到 RAMMap（settings.yaml cold.rammap_exe 或 PATH）："
+                "安装 winget install --id Microsoft.Sysinternals.RAMMap，"
+                "或冷测前重启系统后继续",
+            )
+        # RAMMap 清单声明 requireAdministrator：非提升进程启动会弹 UAC 并挂住，
+        # 无人值守时等于假死——必须前置拒绝，绝不把挂起当冷态成功。
+        if not is_admin():
+            return ColdPrepResult(
+                "admin_required", False,
+                "RAMMap -E 需要管理员权限（当前进程未提升）。"
+                "请以管理员身份打开终端后运行 run.bat；冷测拒绝执行以防假 cold",
+            )
+        try:
+            r = subprocess.run([exe, "-E"], check=False, timeout=120,
+                               capture_output=True)
+        except subprocess.TimeoutExpired:
+            return ColdPrepResult(
+                "rammap_timeout", False,
+                "RAMMap -E 超时 120s（可能被 UAC/安全软件阻塞），本轮冷测拒绝执行",
+            )
+        if r.returncode != 0:
+            tail = (r.stderr or b"").decode("utf-8", "replace")[-200:].strip()
+            return ColdPrepResult(
+                "rammap_failed", False,
+                f"RAMMap -E 返回码 {r.returncode}：{tail or '无 stderr'}",
+            )
+        time.sleep(settle_s)
+        return ColdPrepResult("rammap_empty_standby", True)
 
     # ---- 页面锁定（VirtualLock） -------------------------------------------
     @property

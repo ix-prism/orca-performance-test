@@ -26,19 +26,40 @@ def _load(tmp_path: Path, run_id: str, name: str) -> dict:
     return json.loads((tmp_path / "runs" / run_id / name).read_text(encoding="utf-8"))
 
 
-def test_cold_refusal(engine, tmp_path):
-    """冷态闸门：RAMMap 未配置时拒绝执行（防假 cold），且 meta 留痕完整。
+def test_precheck_gate(engine, tmp_path, monkeypatch):
+    """自检闸门：任一项不过即中止本轮（数据作废），不得继续执行。"""
+    from orca_perf.env import precheck as pc
 
-    容忍 precheck 先行失败（被测机可能有残留进程）——两种失败都不得产生
-    "标记为 cold 的热数据"。
-    """
+    bad = pc.PrecheckReport(items=[
+        pc.PrecheckItem("可用内存", False, "1.0GB (阈值 8GB)")])
+    monkeypatch.setattr("orca_perf.core.engine.precheck.run",
+                        lambda *a, **k: bad)
+    o = engine.run_s1(CacheMode.HOT)
+    assert not o.ok
+    assert "环境自检未通过" in (o.failure or "")
+    meta = _load(tmp_path, o.run_id, "meta.json")
+    assert "FAIL" in meta["precheck_summary"]
+    result = _load(tmp_path, o.run_id, "result.json")
+    assert "环境自检未通过" in result.get("failure", "")
+
+
+def test_cold_refusal(engine, tmp_path, monkeypatch):
+    """冷态闸门：RAMMap 不可用/未提权时拒绝执行（防假 cold），meta 留痕完整。"""
+    from orca_perf.env import precheck as pc
+
+    # 隔离自检变量，专门验证冷态闸门（自检闸门由 test_precheck_gate 覆盖）
+    good = pc.PrecheckReport(items=[pc.PrecheckItem("stub", True, "test")])
+    monkeypatch.setattr("orca_perf.core.engine.precheck.run",
+                        lambda *a, **k: good)
+    monkeypatch.setattr("orca_perf.sysplat.windows.is_admin", lambda: False)
     o = engine.run_s1(CacheMode.COLD)
-    assert not o.ok, "未配置 RAMMap 时冷测必须失败"
+    assert not o.ok, "冷态准备不可用时冷测必须失败"
     meta = _load(tmp_path, o.run_id, "meta.json")
     assert meta["precheck_summary"], "自检摘要必须留痕（通过/失败均留）"
-    if "冷态" in (o.failure or ""):
-        assert meta["cold_prep"]["method"] == "reboot_required"
-        assert meta["cold_prep"]["ok"] is False
+    assert meta["cold_prep"]["ok"] is False
+    # 未配置→reboot_required；配置但未提权→admin_required；执行失败→rammap_*
+    assert meta["cold_prep"]["method"] in {
+        "reboot_required", "admin_required", "rammap_failed", "rammap_timeout"}
     result = _load(tmp_path, o.run_id, "result.json")
     assert result.get("failure"), "失败原因必须落 result"
 

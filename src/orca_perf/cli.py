@@ -101,7 +101,8 @@ def cmd_suite(args) -> int:
         durations: list[float] = []
         for i in range(args.repeat):
             if scen == "S1":
-                o = eng.run_s1(cache, with_file=path)
+                o = eng.run_s1(cache, with_file=path,
+                               min_free_mem_gb=args.min_free_gb)
             else:
                 lr = dapp.launch(s.exe_path, s.process_names)
                 try:
@@ -257,7 +258,8 @@ def cmd_run_s1(args) -> int:
     runner = ScenarioRunner(device_id=args.device, operator=args.operator)
     with_file = Path(args.with_file) if args.with_file else None
     outcomes = [
-        runner.run_s1(CacheMode(args.cache), with_file=with_file, repeat_index=i)
+        runner.run_s1(CacheMode(args.cache), with_file=with_file, repeat_index=i,
+                      min_free_mem_gb=args.min_free_gb)
         for i in range(args.repeat)
     ]
     ok = all(o.ok for o in outcomes)
@@ -378,6 +380,8 @@ def main(argv=None) -> int:
     s1.add_argument("--cache", choices=["cold", "hot"], default="hot")
     s1.add_argument("--with-file", default=None, help="带文件启动的 3MF 路径")
     s1.add_argument("-n", "--repeat", type=int, default=5)
+    s1.add_argument("--min-free-gb", type=float, default=8.0,
+                    help="可用内存门槛（冒烟调试可放宽到 3.0；正式基线保持默认）")
     s1.add_argument("--device", default="")
     s1.add_argument("--operator", default="")
     s1.set_defaults(func=cmd_run_s1)

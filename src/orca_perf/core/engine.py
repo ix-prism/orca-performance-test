@@ -84,6 +84,15 @@ class Engine:
                        device_id=self.device_id, operator=self.operator,
                        precheck_summary=pre.summary(), fingerprint_drift=drift)
 
+        # 纪律 1（闸门）：自检不过即中止本轮、数据作废（方案 3.2/6.1）。
+        # 只留痕不拦会把「低内存/锁屏/残留进程」下的数据混进基线。
+        if not pre.passed:
+            failure = f"环境自检未通过，本轮中止（数据作废）：\n{pre.summary()}"
+            meta.notes = failure
+            store.write_meta(meta)
+            store.write_result(RunResult(failure=failure))
+            return RepeatOutcome(store.run_id, False, None, failure)
+
         # 纪律 2：冷态真实准备（顺序铁律前段——带样本场景的副本+校验自备后调用）
         if cache_mode == CacheMode.COLD:
             rec = coldstart.cold_prep(
@@ -124,8 +133,11 @@ class Engine:
 
     # ------------------------------------------------------------- 便捷入口
     def run_s1(self, cache_mode: CacheMode, with_file: Path | None = None,
-               repeat_index: int = 0) -> RepeatOutcome:
+               repeat_index: int = 0,
+               min_free_mem_gb: float | None = None) -> RepeatOutcome:
         params: dict = {"with_file": with_file}
+        if min_free_mem_gb is not None:
+            params["min_free_mem_gb"] = min_free_mem_gb
         if with_file:
             params["sample"] = with_file.stem
         return self.run_scenario("S1", cache_mode, repeat_index, params)
