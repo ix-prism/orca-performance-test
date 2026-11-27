@@ -42,6 +42,7 @@ class S4Export(Scenario):
             # 成功证据（计时窗口外）：产物可解析且含目标盘有效刀路
             chk = gcode_check.check(unique_path)
             metrics = {
+                "process_preset": (ctx.params.get("prep") or {}).get("process") or "",
                 "out_path": str(unique_path),
                 "size_mb": chk.size_mb,
                 "motion_segments": chk.motion_segments,

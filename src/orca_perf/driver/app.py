@@ -521,30 +521,114 @@ def load_model(pid: int, model_path: Path, via: str = "import",
 
 
 def trigger_slice(pid: int) -> float:
-    """S3：触发切片（Ctrl+R = 切片单盘）。返回四要素 start。"""
+    """S3：触发切片（Ctrl+R = 切片单盘）。返回四要素 start。
+
+    项目类 3MF 打开后焦点可能在项目树/下拉，直接 Ctrl+R 会被吞（实测切片
+    不启动、wait_slice_done 空等到超时）。先把焦点点回画布中心（左键=取消
+    选择，无副作用），再发快捷键；点击在 t_start 之前，不进入计时窗口。
+    """
     import time as _t
     import pywinauto.keyboard as kb
+    import pywinauto.mouse as mouse
     conn = _connect(pid)
-    _focus_main(conn)
+    main = _focus_main(conn)
     _t.sleep(0.2)
+    # 「切片单盘」按钮是自绘 wxWindowNR 但 UIA 可见（文本+矩形）；
+    # 项目类 3MF 打开后键盘焦点不在画布，Ctrl+R 会被吞（实测切片不启动）。
+    btn = None
+    try:
+        for c in main.descendants():
+            try:
+                if (c.window_text() or "").strip() == "切片单盘":
+                    btn = c
+                    break
+            except Exception:
+                continue
+    except Exception:
+        pass
     t_start = _t.perf_counter()
-    kb.send_keys("^r")
+    if btn is not None:
+        btn.click_input()
+    else:
+        mouse.click("left", (main.rectangle().left + 600,
+                             main.rectangle().top + 400))
+        kb.send_keys("^r")
     return t_start
 
 
-def wait_slice_done(timeout_s: int = 1800) -> float:
-    """S3 终点：OCR 等待"走线类型"统计面板出现（完成后自动切预览页）。"""
+def _ensure_foreground(conn) -> None:
+    """主窗不在前台时置前（OCR 判终点依赖窗口可见；用户切走窗口会等不到）。"""
+    try:
+        import ctypes
+        main = _main_window(conn)
+        if ctypes.windll.user32.GetForegroundWindow() != main.handle:
+            _focus_main(conn)
+    except Exception:
+        pass
+
+
+def wait_slice_done(timeout_s: int = 1800, pid: int | None = None) -> float:
+    """S3 终点：OCR 等待"走线类型"统计面板出现（完成后自动切预览页）。
+
+    pid 给定时保持被测窗口前台（每 1.5s 最多纠正一次）：项目类 3MF 打开后
+    键盘/前台焦点可能被其他窗口夺走，OCR 截图看不到 Orca 就会空等到超时。
+    """
+    import time as _t
     from orca_perf.config import get_settings
     from orca_perf.driver import ocr
+
     cfg = (get_settings().ui or {}).get("ocr", {})
     ocr.configure_low_impact(cfg.get("low_impact_cores", 0))
-    res = ocr.wait_appear(
-        words=cfg.get("words", {}).get("slice_done", ["走线类型"]),
-        timeout_s=timeout_s,
-        poll_s=float(cfg.get("poll_s", 0.25)),
-        region=cfg.get("region"),
-    )
-    return res.t_detected
+    words = cfg.get("words", {}).get("slice_done", ["走线类型"])
+    poll_s = float(cfg.get("poll_s", 0.25))
+    region = cfg.get("region")
+    conn = _connect(pid) if pid else None
+    main_w = _main_window(conn) if conn is not None else None
+    last_focus = 0.0
+    last_err = None
+    hit = 0
+    deadline = _t.perf_counter() + timeout_s
+    while _t.perf_counter() < deadline:
+        if conn is not None and _t.perf_counter() - last_focus > 1.5:
+            _ensure_foreground(conn)
+            last_focus = _t.perf_counter()
+        done = False
+        # 主判据（UIA，不依赖前台/视图）：切片完成后「切片单盘」禁用、「打印」可用；
+        # 预览页右侧统计面板可能显示「耗材丝」而非「走线类型」，OCR 不能单独作判据。
+        if main_w is not None:
+            try:
+                sb = pb = None
+                for c in main_w.descendants():
+                    t = (c.window_text() or "").strip()
+                    if t == "切片单盘":
+                        sb = c
+                    elif t == "打印":
+                        pb = c
+                    if sb is not None and pb is not None:
+                        break
+                if (sb is not None and not sb.is_enabled()
+                        and pb is not None and pb.is_enabled()):
+                    done = True
+            except Exception:
+                pass
+        if not done:
+            try:
+                img = ocr.grab(region)
+                for text, _box in ocr.get_engine().recognize(img):
+                    squeezed = text.replace(" ", "")
+                    if any(w in squeezed or w in text for w in words):
+                        done = True
+                        break
+            except Exception as e:
+                last_err = str(e)
+        if done:
+            hit += 1
+            if hit >= 2:                 # 连续两次（≥1 个轮询周期）避免瞬时态误判
+                return _t.perf_counter()
+        else:
+            hit = 0
+        _t.sleep(poll_s)
+    raise TimeoutError_(f"等待切片完成超时 {timeout_s}s（词: {words}; 最后错误: {last_err}）")
 
 
 def trigger_export(pid: int, unique_out_path: Path,
@@ -763,6 +847,44 @@ def _find_dropdown(main_w, pred) -> object | None:
     return None
 
 
+def _norm_label(s: str) -> str:
+    """OCR/控件文本归一化：全角标点转半角、去空格、小写。
+
+    WinRT OCR 会把 "0.20mm" 识别成 "0．20mm"（全角点）、"（0.4 nozzle）" 全角括号；
+    下拉项还会被截断成 ".."。因此匹配用「去空格 + 转半角 + 忽略括号后缀」。
+    """
+    for a, b in (("．", "."), ("（", "("), ("）", ")"), ("，", ","),
+                 ("：", ":"), ("＇", "'"), ("　", ""), (" ", "")):
+        s = s.replace(a, b)
+    return s.lower()
+
+
+def _label_key(s: str) -> str:
+    """标签匹配键：归一化后去掉括号后缀（喷嘴/项目名不参与匹配）。"""
+    return _norm_label(s).split("(")[0]
+
+
+def _click_text_ocr(conn, needle: str) -> bool:
+    """OCR 定位屏幕文本并点击（UIA 坐标不可靠时的降级路径）。
+
+    多盘项目左侧面板被对象列表占用时，UIA 报的控件坐标与视觉位置不一致，
+    直接 click_input 会点到别的控件上；OCR 以屏幕实际渲染为准。
+    """
+    import pywinauto.mouse as mouse
+
+    from orca_perf.driver import ocr
+
+    try:
+        img = ocr.grab()
+        for text, (l, top, r, b) in ocr.get_engine().recognize(img):
+            if needle in _norm_label(text):
+                mouse.click(button="left", coords=((l + r) // 2, (top + b) // 2))
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def _select_dropdown(conn, ctl, target: str) -> bool:
     """在自绘下拉（panel 弹层）里按 OCR 文本选中目标项。"""
     import time as _t
@@ -770,38 +892,69 @@ def _select_dropdown(conn, ctl, target: str) -> bool:
 
     from orca_perf.driver import ocr
 
-    try:
-        ctl.click_input()
-    except Exception as e:
-        print(f"    [dropdown] 点击失败: {e}", flush=True)
-        return False
-    _t.sleep(0.8)
-    panels = [w for w in conn.windows()
-              if (w.window_text() or "") == "panel" and w.is_visible()]
-    print(f"    [dropdown] 当前={ctl.window_text()[:36]!r} panel数={len(panels)}", flush=True)
-    if not panels:
-        return False
-    panel = panels[-1]
-    pr = panel.rectangle()
-    img = ocr.grab({"left": pr.left, "top": pr.top,
-                    "width": pr.right - pr.left, "height": pr.bottom - pr.top})
-    texts = ocr.get_engine().recognize(img)
-    want = target.replace(" ", "").lower()
-    hit = next(((t, b) for t, b in texts if want in t.replace(" ", "").lower()), None)
-    print(f"    [dropdown] panel={pr.left},{pr.top},{pr.right},{pr.bottom} "
-          f"OCR={[t for t, _ in texts][:10]}", flush=True)
-    if hit is None:
-        return False
-    t, (l, top, r, b) = hit
-    cx, cy = pr.left + (l + r) // 2, pr.top + (top + b) // 2
-    print(f"    [dropdown] 命中 {t!r} -> click({cx},{cy})", flush=True)
-    mouse.click(button="left", coords=(cx, cy))
-    return True
+    import pywinauto.keyboard as kb
+
+    want = _label_key(target)
+    for attempt in range(1, 4):
+        # 点击/展开可能触发「放弃或保留更改」等确认框（会挡住下拉层）→ 先清掉；
+        # 并确保 Orca 在前台（点击落在后台窗口上会静默无效，实测踩坑）
+        _handle_project_dialogs(conn, [])
+        _ensure_foreground(conn)
+        _t.sleep(0.2)
+        try:
+            if attempt == 1:
+                ctl.click_input()
+            else:
+                # 多盘项目 UIA 坐标偏移：退回按屏幕文本点击（工艺文本含 @Snapmaker U1）
+                if not _click_text_ocr(conn, "@snapmakeru1"):
+                    ctl.click_input()
+        except Exception as e:
+            print(f"    [dropdown] 点击失败(第{attempt}次): {e}", flush=True)
+            _t.sleep(0.5)
+            continue
+        panel = None
+        dl = _t.perf_counter() + 2.5
+        while _t.perf_counter() < dl:
+            _handle_project_dialogs(conn, [])
+            panels = [w for w in conn.windows()
+                      if (w.window_text() or "") == "panel" and w.is_visible()]
+            if panels:
+                panel = panels[-1]
+                break
+            _t.sleep(0.2)
+        if panel is None:
+            try:
+                rc = ctl.rectangle()
+                where = f"{rc.left},{rc.top},{rc.right},{rc.bottom}"
+            except Exception:
+                where = "?"
+            print(f"    [dropdown] 第{attempt}次未见 panel（当前="
+                  f"{ctl.window_text()[:32]!r} rect={where}）", flush=True)
+            continue
+        pr = panel.rectangle()
+        img = ocr.grab({"left": pr.left, "top": pr.top,
+                        "width": pr.right - pr.left, "height": pr.bottom - pr.top})
+        texts = ocr.get_engine().recognize(img)
+        hit = next(((t, b) for t, b in texts if want in _label_key(t)), None)
+        print(f"    [dropdown] 第{attempt}次 panel={pr.left},{pr.top},{pr.right},"
+              f"{pr.bottom} OCR={[t for t, _ in texts][:8]} hit={hit[0][:32] if hit else None}",
+              flush=True)
+        if hit is not None:
+            _, (l, top, r, b) = hit
+            cx, cy = pr.left + (l + r) // 2, pr.top + (top + b) // 2
+            mouse.click(button="left", coords=(cx, cy))
+            return True
+        try:
+            kb.send_keys("{ESC}")       # 关闭未被用的弹层，重试
+        except Exception:
+            pass
+        _t.sleep(0.4)
+    return False
 
 
 def ensure_printer(pid: int, target: str = "Snapmaker U1",
                    target_process: str = "0.20mm Standard @Snapmaker U1 (0.4 nozzle)",
-                   timeout_s: float = 25.0) -> dict:
+                   timeout_s: float = 25.0, strict: bool = True) -> dict:
     """把项目打印机切到 target、工艺切到 target_process（预置动作，计时窗口外）。
 
     项目类 3MF（Bambu 项目等）打开后打印机/工艺是项目自带配置；切片/导出前必须
@@ -879,12 +1032,19 @@ def ensure_printer(pid: int, target: str = "Snapmaker U1",
 
     pc = _process_ctl()
     process_changed = False
-    if pc is not None and target_process.replace(" ", "").lower() not in             (pc.window_text() or "").replace(" ", "").lower():
+    proc_key = _label_key(target_process)
+    if pc is not None and proc_key not in _norm_label(pc.window_text() or ""):
         if _select_dropdown(conn, pc, target_process):
             process_changed = True
-    if not _wait(lambda pr, ps: target_process.replace(" ", "").lower()
-                 in ps.replace(" ", "").lower()):
-        raise RuntimeError(f"工艺未切换成功（当前 {state['process']!r}）")
+    if not _wait(lambda pr, ps: proc_key in _norm_label(ps)):
+        if strict:
+            raise RuntimeError(f"工艺未切换成功（当前 {state['process']!r}）")
+        # 放宽模式（多盘项目左侧面板被对象列表占用，工艺下拉点不开）：
+        # 保留项目自带工艺继续，实际工艺写入 metrics 供报告标注口径偏差
+        return {"changed": changed, "process_changed": process_changed,
+                "printer": state["printer"], "process": state["process"],
+                "dialogs": extra_dialogs,
+                "warning": f"工艺非统一 preset（保持项目值 {state['process']!r}）"}
     return {"changed": changed, "process_changed": process_changed,
             "printer": state["printer"], "process": state["process"],
             "dialogs": extra_dialogs}

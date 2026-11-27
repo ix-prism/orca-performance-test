@@ -25,13 +25,14 @@ class S3Slice(Scenario):
         try:
             t_start = dapp.trigger_slice(pid)          # 四要素 start（Ctrl+R）
             store.append_event(TimingEvent("start", t_start, time.time(), detail="Ctrl+R"))
-            t_end = dapp.wait_slice_done(timeout_s=fe.timeout_s)
+            t_end = dapp.wait_slice_done(timeout_s=fe.timeout_s, pid=pid)
             store.append_event(TimingEvent("end", t_end, time.time(),
                                            detail="ocr_toolpath_stats_appeared"))
             duration_ms = (t_end - t_start) * 1000
             return ScenarioResult(
                 ok=True, duration_ms=round(duration_ms, 2),
                 metrics={
+                    "process_preset": (ctx.params.get("prep") or {}).get("process") or "",
                     "end_evidence": "ocr_toolpath_stats_appeared",
                     "ocr_precision_note": "完成判定为面板出现（+半个轮询周期 0.25s）",
                 })
