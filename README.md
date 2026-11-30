@@ -23,6 +23,7 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 | 场景 | 命令 | 前提 / 典型耗时 |
 |---|---|---|
 | 环境检查 | `run.bat precheck` / `fingerprint --check` / `samples --verify` | — |
+| **外部工具** | `run.bat setup-tools` | PresentMon 缺失则 `winget install Intel.PresentMon.Console`（portable，无需管理员），再真实试采 2s 验证能按时退出、带 QPC 列。实测 2.6 在非提升、令牌不含 Performance Log Users 组时也能采本用户进程；试采失败才给权限方向提示。`precheck` 中 PresentMon 为不拦截项 |
 | **黄金 datadir** | `run.bat golden`（换被测包后重建） | 每次启动都从 `data/golden/u1` 复制全新副本作 `--datadir`（不再用 `%APPDATA%`），`meta.datadir` 留档；冷启动在清缓存前复制。配置分三类：**必需**（首启向导完成、U1 机型/预设、zh_CN）、**去噪**（关闭启动时的预设同步/更新检查）、**保持 Orca 默认**（启动画面、每日提示、操作提示、自动备份、STEP 参数框、单实例——会改变被测路径，故意不写）。`orca.datadir_mode: user` 可退回用户目录 |
 | **S1 启动** | `run.bat run-s1 --cache hot -n 5`<br>带文件：加 `--with-file <3mf>`<br>冷启动：`--cache cold`（需管理员终端） | 冷启动需 RAMMap 且进程已提权（未提权会被前置拒绝，防 UAC 挂起）｜热启动 ~16s/次 |
 | **S2 加载** | `run.bat run --scenario S2 --model <模型>` | 终点＝「载入中」进度窗 OCR 消失｜M2 ~2–3s；STEP 自动确认网格化参数框（默认 0.003mm/0.5rad） |
@@ -31,7 +32,7 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 | **矩阵采样** | `run.bat suite --scenario S2 --samples M1,M2,M7 --repeat 5` | 多样本×多次、每次全新实例、自动 n/中位/P90/CV |
 | **S5 资源** | `run.bat run --scenario S5_IDLE --duration 600`<br>`S5_RENDER`（旋转，~300s）｜`S5_COMPUTE`（切片峰值）<br>`S5_MULTI --instances 2`｜`S5_GRADIENT --tiers 0,25,50,75`｜`S5_CORES --cores 4` | 梯度全档需 ≥30GB 可用内存的干净环境 |
 | **S7 长稳** | `run.bat run --scenario S7_LS --cycles 30` | 30 轮约 2–3h；3 轮快验 `--cycles 3`；泄漏结论需 n≥10 |
-| **S7 帧率 / 视图操作** | `run.bat run --scenario S7_FPS --seconds 15 --param op=rotate`（`op=pan` / `op=zoom`）<br>插装包诊断：加 `--perf-trace` | SendInput 定速注入（拖动默认 240Hz、滚轮 60Hz，应 ≥ 刷新率；达成率 <90% 本轮作废）；PresentMon 以 `--qpc_time` 采样并按注入窗口截取 → `p95_ms` + `over_budget_pct`（预算 = 1000/窗口所在显示器刷新率）。`--perf-trace` 需 orca-test-bridge 插装包，另列画布 `render_cpu` / `swap_wait` / 帧间隔（诊断，不替代 PresentMon）。需 PresentMon Console + 管理员/Performance Log Users 组；缺失时只出诊断数据并判失败 |
+| **S7 帧率 / 视图操作** | `run.bat run --scenario S7_FPS --seconds 15 --param op=rotate`（`op=pan` / `op=zoom`）<br>插装包诊断：加 `--perf-trace` | SendInput 定速注入（默认 240Hz；低于显示刷新率或达成率 <90% 本轮作废——按需渲染下帧间隔会等于输入间隔）；PresentMon 以 `--qpc_time` 采样并按注入窗口截取 → `p95_ms` + `over_budget_pct`（预算 = 1000/窗口所在显示器刷新率）。`--perf-trace` 需 orca-test-bridge 插装包，另列画布 `render_cpu` / `swap_wait` / 帧间隔（诊断，不替代 PresentMon）。需 PresentMon Console + 管理员/Performance Log Users 组；缺失时只出诊断数据并判失败 |
 | 试采全链 | `python scripts/run_trial.py` | 两轮 M2 + 一轮 M7，自动生成 MD 报告 |
 | 桥旁证复核 | `run.bat run --scenario S2 --model <模型> --bridge-check`（`suite` 同样支持） | 需 orca-test-bridge 插桩包；计时口径不变，计时窗口外用桥内部状态复核终点（S2 对象数增加、S3 切片结果有效），旁证不成立判失败；激活桥多一个本机 HTTP 线程，**正式基线勿开** |
 | 基线与判定 | `run.bat baseline --name v1 --run-ids <id,…>`<br>`run.bat compare --baseline data/baselines/v1.json` | 三层基线（v1/approved/candidate）＋黄红线判定 |

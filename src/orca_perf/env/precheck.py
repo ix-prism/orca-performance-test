@@ -19,6 +19,7 @@ class PrecheckItem:
     name: str
     passed: bool
     detail: str
+    blocking: bool = True      # False：只提示不拦截（如仅个别场景需要的外部工具）
 
 
 @dataclass
@@ -27,11 +28,12 @@ class PrecheckReport:
 
     @property
     def passed(self) -> bool:
-        return all(i.passed for i in self.items)
+        return all(i.passed for i in self.items if i.blocking)
 
     def summary(self) -> str:
         lines = [f"[{'PASS' if self.passed else 'FAIL'}] 环境自检"]
-        lines += [f"  {'√' if i.passed else '×'} {i.name}: {i.detail}" for i in self.items]
+        lines += [f"  {'√' if i.passed else ('×' if i.blocking else '!')} {i.name}: {i.detail}"
+                  + ("" if i.blocking else "（不拦截）") for i in self.items]
         return "\n".join(lines)
 
 
@@ -105,6 +107,25 @@ def _check_orca_leftover(process_names: list[str],
     return PrecheckItem("Orca 残留进程", not found, ", ".join(found) or "无")
 
 
+def _check_presentmon() -> PrecheckItem:
+    """S7 帧率/视图操作的规范指标依赖 PresentMon；缺失只提示（其余场景不受影响）。
+
+    不在每轮自检里试采（耗时 ~2s 且占 ETW 会话）；采样能力由 `run.bat setup-tools` 试采验证，
+    S7_FPS 场景在采样失败时自带权限方向提示。
+    """
+    from orca_perf.config import get_settings
+    from orca_perf.env import tools
+
+    try:
+        exe = tools.find_presentmon(get_settings().ui.get("selectors", {}))
+    except Exception:
+        exe = tools.find_presentmon()
+    if exe:
+        return PrecheckItem("PresentMon", True, f"已安装 {exe}", blocking=False)
+    return PrecheckItem("PresentMon", False, "未安装：S7 帧率指标不可用，执行 run.bat setup-tools 自动安装",
+                        blocking=False)
+
+
 def run(process_names: list[str], workdir: str = ".",
         min_free_mem_gb: float | None = None,
         allow_pids: set[int] | None = None) -> PrecheckReport:
@@ -121,6 +142,7 @@ def run(process_names: list[str], workdir: str = ".",
             _check_privilege(),
             _check_orca_leftover(process_names, allow_pids),
             PrecheckItem("后台进程数", True, f"{len(psutil.pids())} 个（记录在案，供漂移对比）"),
+            _check_presentmon(),
         ]
     )
     return report

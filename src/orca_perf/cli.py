@@ -322,6 +322,31 @@ def cmd_run(args) -> int:
             print("metrics:", _json.dumps(keep, ensure_ascii=False)[:800])
     return 0 if o.ok else 1
 
+def cmd_setup_tools(args) -> int:
+    """外部工具自动就绪：PresentMon 缺失则 winget 安装（portable，无需管理员），再真实试采验证。"""
+    from orca_perf.env import tools
+
+    s = get_settings()
+    exe = tools.find_presentmon(s.ui.get("selectors", {}))
+    if exe:
+        print(f"PresentMon 已安装：{exe}", flush=True)
+    else:
+        print("PresentMon 未安装，winget 安装中（Intel.PresentMon.Console，portable）…", flush=True)
+        ok, info = tools.install_presentmon()
+        if not ok:
+            print(f"[FAIL] 安装失败：{info}", file=sys.stderr)
+            return 1
+        exe = info
+        print(f"已安装：{exe}", flush=True)
+    ok, detail = tools.probe_presentmon(exe, seconds=args.probe_seconds)
+    if ok:
+        print(f"[OK] PresentMon 可采样：{detail}")
+        return 0
+    hint = tools.rights_hint(tools.token_capture_rights())
+    print(f"[FAIL] PresentMon 试采失败：{detail}" + (f"\n=> {hint}" if hint else ""), file=sys.stderr)
+    return 1
+
+
 def cmd_golden(args) -> int:
     """生成/重建黄金 datadir（每次启动复制它作 --datadir，见 core/datadir.py）。"""
     import json as _json
@@ -517,6 +542,10 @@ def main(argv=None) -> int:
     run.set_defaults(func=cmd_run)
 
     sub.add_parser("precheck").set_defaults(func=cmd_precheck)
+
+    st = sub.add_parser("setup-tools", help="外部工具自动就绪：PresentMon 缺失则 winget 安装并试采验证")
+    st.add_argument("--probe-seconds", type=float, default=2.0)
+    st.set_defaults(func=cmd_setup_tools)
 
     gd = sub.add_parser("golden", help="生成/重建黄金 datadir（每次启动复制其副本作 --datadir）")
     gd.add_argument("--no-warm", action="store_true", help="只写配置，不预热启动一次")

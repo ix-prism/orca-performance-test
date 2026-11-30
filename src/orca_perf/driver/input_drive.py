@@ -155,9 +155,12 @@ def drag_pan(cx: int, cy: int, seconds: float, hz: float = 240.0,
     return _result("pan", hz, q0, q1, n, gaps)
 
 
-def wheel_zoom(cx: int, cy: int, seconds: float, hz: float = 60.0,
-               notches_per_dir: int = 30) -> DriveResult:
-    """滚轮往返缩放（每个事件一格，方向每 notches_per_dir 格翻转，避免缩到极限停帧）。"""
+def wheel_zoom(cx: int, cy: int, seconds: float, hz: float = 240.0,
+               notches_per_dir: int = 60) -> DriveResult:
+    """滚轮往返缩放（每个事件一格，方向每 notches_per_dir 格翻转，避免缩到极限停帧）。
+
+    与拖动一样须以 ≥ 刷新率的频率注入：60Hz 滚轮在 120Hz 屏上实测帧间隔恒为 16.7ms、
+    超预算 100%——那是输入间隔，不是渲染能力。"""
     move_abs(cx, cy)
 
     def step(i, _t):
