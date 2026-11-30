@@ -49,3 +49,17 @@ def test_presentmon_qpc_window(tmp_path):
     assert vals == [8.0, 30.0] and how.startswith("qpc_window")
     vals_all, how_all = frames.presentmon_window_intervals(p)
     assert len(vals_all) == 4 and how_all == "whole_capture"
+
+
+def test_aggregate_runs_uses_per_run_values():
+    agg = frames.aggregate_runs([5.0, 5.2, 4.8, 5.1, 4.9])
+    assert agg["n"] == 5 and agg["median"] == 5.0
+    assert agg["min"] == 4.8 and agg["max"] == 5.2
+    assert 0 < agg["cv_pct"] < 5
+
+
+def test_ab_compare_within_noise_and_regression():
+    same = frames.ab_compare([5.0, 5.1, 4.9, 5.0], [5.05, 5.0, 5.1, 4.95])
+    assert same["verdict"] == "within_noise" and same["ranges_overlap"]
+    worse = frames.ab_compare([5.0, 5.01, 4.99, 5.0], [6.0, 6.02, 5.98, 6.0])
+    assert worse["verdict"] == "slower_with_trace" and worse["delta_median_pct"] == 20.0

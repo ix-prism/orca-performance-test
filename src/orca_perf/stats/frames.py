@@ -123,3 +123,35 @@ def presentmon_window_intervals(csv_path: str | Path, qpc_start: int | None = No
         except (ValueError, TypeError, KeyError):
             continue
     return vals, (f"qpc_window({qcol})" if use_window else "whole_capture")
+
+
+# ------------------------------------------------------------------ 多轮聚合 / A/B
+
+def aggregate_runs(values: list[float]) -> dict:
+    """多轮聚合：输入为每轮各自的统计值（如每轮 p95），不是把各轮帧混成一个池。"""
+    from orca_perf.stats.metrics import summarize
+
+    s = summarize(list(values))
+    return {
+        "n": s.n,
+        "median": round(s.median, 3),
+        "min": round(s.minimum, 3),
+        "max": round(s.maximum, 3),
+        "p90": round(s.p90, 3),
+        "cv_pct": round(s.cv * 100.0, 2),
+        "raw": [round(v, 3) for v in values],
+    }
+
+
+def ab_compare(off: list[float], on: list[float]) -> dict:
+    """trace 关/开对照：中位数差值与两组噪声（CV）比较，判断打点开销是否在噪声内。"""
+    a, b = aggregate_runs(off), aggregate_runs(on)
+    delta_pct = (b["median"] - a["median"]) / a["median"] * 100.0 if a["median"] else float("nan")
+    noise_pct = max(a["cv_pct"], b["cv_pct"])
+    overlap = not (b["min"] > a["max"] or a["min"] > b["max"])
+    if abs(delta_pct) <= noise_pct or overlap:
+        verdict = "within_noise"
+    else:
+        verdict = "slower_with_trace" if delta_pct > 0 else "faster_with_trace"
+    return {"off": a, "on": b, "delta_median_pct": round(delta_pct, 2), "noise_pct": noise_pct,
+            "ranges_overlap": overlap, "verdict": verdict}

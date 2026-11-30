@@ -322,6 +322,100 @@ def cmd_run(args) -> int:
             print("metrics:", _json.dumps(keep, ensure_ascii=False)[:800])
     return 0 if o.ok else 1
 
+def cmd_fps_suite(args) -> int:
+    """S7_FPS 多轮：每个操作热身 W 轮 + 正式 N 轮，每轮各算 p95，再取各轮 p95 的中位数 / CV。
+
+    规范口径：丢弃热身；任一正式轮失败则该组不可作基线。--ab-trace 时 trace 关/开交替执行
+    （每轮交换先后，抵消热漂移/后台漂移），输出打点开销是否在噪声内。
+    """
+    import json as _json
+    import time as _t
+    from pathlib import Path
+    from orca_perf.constants import CacheMode
+    from orca_perf.core.engine import Engine
+    from orca_perf.stats import frames as fstats
+
+    s = get_settings()
+    eng = Engine(device_id=args.device, operator=args.operator)
+    ops = [o.strip() for o in args.op.split(",") if o.strip()]
+    variants = [False, True] if args.ab_trace else [bool(args.perf_trace)]
+    model = Path(args.model).resolve() if args.model else None
+    runs: list[dict] = []
+    total = len(ops) * (args.warmup + args.repeat) * len(variants)
+    k = 0
+    for op in ops:
+        for i in range(args.warmup + args.repeat):
+            order = variants if i % 2 == 0 else list(reversed(variants))
+            for trace_on in order:
+                k += 1
+                params = {"op": op, "seconds": args.seconds, "hz": args.hz, "perf_trace": trace_on,
+                          "min_free_mem_gb": args.min_free_gb}
+                if model:
+                    params["model"] = str(model)
+                    params["sample"] = model.stem
+                o = eng.run_scenario("S7_FPS", CacheMode.HOT, repeat_index=i, params=params)
+                rp = s.data_root / "runs" / o.run_id / "result.json"
+                m = _json.loads(rp.read_text(encoding="utf-8")).get("metrics", {}) if rp.exists() else {}
+                pm = m.get("presentmon") or {}
+                ct = m.get("canvas_trace") or {}
+                rec = {
+                    "op": op, "trace": trace_on, "index": i, "warmup": i < args.warmup,
+                    "run_id": o.run_id, "ok": o.ok, "failure": (o.failure or "")[:200],
+                    "p95_ms": pm.get("p95_ms"), "p99_ms": pm.get("p99_ms"), "p50_ms": pm.get("p50_ms"),
+                    "over_budget_pct": pm.get("over_budget_pct"), "frames": pm.get("frames"),
+                    "achieved_hz": (m.get("input") or {}).get("achieved_hz"),
+                    "refresh_hz": m.get("refresh_hz"),
+                    "trace_render_cpu_p95": (ct.get("render_cpu") or {}).get("p95_ms"),
+                    "trace_interval_p95": (ct.get("interval") or {}).get("p95_ms"),
+                }
+                runs.append(rec)
+                tag = "热身" if rec["warmup"] else "正式"
+                print(f"[{k}/{total}] {op} trace={'on' if trace_on else 'off'} {tag}#{i} "
+                      f"ok={o.ok} p95={rec['p95_ms']} over={rec['over_budget_pct']}% "
+                      f"{('FAIL ' + rec['failure'][:80]) if not o.ok else ''}", flush=True)
+                _t.sleep(args.gap)
+
+    groups: dict = {}
+    for op in ops:
+        for trace_on in variants:
+            rs = [r for r in runs if r["op"] == op and r["trace"] == trace_on and not r["warmup"]]
+            ok = [r for r in rs if r["ok"] and r["p95_ms"] is not None]
+            g = {"runs": len(rs), "ok_runs": len(ok), "valid_for_baseline": len(ok) == args.repeat == len(rs)}
+            if ok:
+                g["p95_ms"] = fstats.aggregate_runs([r["p95_ms"] for r in ok])
+                g["over_budget_pct"] = fstats.aggregate_runs([r["over_budget_pct"] for r in ok])
+                g["p99_ms"] = fstats.aggregate_runs([r["p99_ms"] for r in ok])
+                if trace_on and all(r["trace_render_cpu_p95"] is not None for r in ok):
+                    g["trace_render_cpu_p95_ms"] = fstats.aggregate_runs([r["trace_render_cpu_p95"] for r in ok])
+            groups[f"{op}|trace={'on' if trace_on else 'off'}"] = g
+    ab = {}
+    if args.ab_trace:
+        for op in ops:
+            off = [r["p95_ms"] for r in runs if r["op"] == op and not r["trace"] and not r["warmup"] and r["ok"]]
+            on = [r["p95_ms"] for r in runs if r["op"] == op and r["trace"] and not r["warmup"] and r["ok"]]
+            if len(off) >= 2 and len(on) >= 2:
+                ab[op] = fstats.ab_compare(off, on)
+
+    out = Path(args.out) if args.out else s.data_root / "reports" / f"fps_suite_{_t.strftime('%Y%m%d-%H%M%S')}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    report = {"params": {"ops": ops, "repeat": args.repeat, "warmup": args.warmup, "seconds": args.seconds,
+                         "hz": args.hz, "ab_trace": bool(args.ab_trace), "model": str(model) if model else None},
+              "groups": groups, "ab_trace": ab, "runs": runs}
+    out.write_text(_json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    print("\n== 汇总（每轮 p95 的中位数 / 范围 / CV；热身已丢弃）==")
+    for key, g in groups.items():
+        p = g.get("p95_ms") or {}
+        ob = g.get("over_budget_pct") or {}
+        print(f"  {key:22s} n={g['ok_runs']}/{g['runs']} 基线可用={g['valid_for_baseline']}  "
+              f"p95 中位 {p.get('median')}ms [{p.get('min')}–{p.get('max')}] CV {p.get('cv_pct')}%  "
+              f"超预算中位 {ob.get('median')}%")
+    for op, c in ab.items():
+        print(f"  A/B {op}: trace 开/关 p95 中位差 {c['delta_median_pct']}%（噪声 {c['noise_pct']}%）→ {c['verdict']}")
+    print(f"报告：{out}")
+    return 0 if all(g["valid_for_baseline"] for g in groups.values()) else 1
+
+
 def cmd_setup_tools(args) -> int:
     """外部工具自动就绪：PresentMon 缺失则 winget 安装（portable，无需管理员），再真实试采验证。"""
     from orca_perf.env import tools
@@ -542,6 +636,22 @@ def main(argv=None) -> int:
     run.set_defaults(func=cmd_run)
 
     sub.add_parser("precheck").set_defaults(func=cmd_precheck)
+
+    fs = sub.add_parser("fps-suite", help="S7_FPS 多轮（热身+N 轮，每轮 p95 → 中位数/CV），可 --ab-trace 对照打点开销")
+    fs.add_argument("--op", default="rotate", help="rotate,pan,zoom（逗号分隔）")
+    fs.add_argument("--repeat", type=int, default=10)
+    fs.add_argument("--warmup", type=int, default=1)
+    fs.add_argument("--seconds", type=float, default=10.0)
+    fs.add_argument("--hz", type=float, default=240.0)
+    fs.add_argument("--model", default=None)
+    fs.add_argument("--perf-trace", action="store_true")
+    fs.add_argument("--ab-trace", action="store_true", help="trace 关/开交替执行并对比 p95（打点开销）")
+    fs.add_argument("--gap", type=float, default=2.0)
+    fs.add_argument("--min-free-gb", type=float, default=8.0)
+    fs.add_argument("--out", default=None)
+    fs.add_argument("--device", default="")
+    fs.add_argument("--operator", default="")
+    fs.set_defaults(func=cmd_fps_suite)
 
     st = sub.add_parser("setup-tools", help="外部工具自动就绪：PresentMon 缺失则 winget 安装并试采验证")
     st.add_argument("--probe-seconds", type=float, default=2.0)

@@ -23,6 +23,7 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 | 场景 | 命令 | 前提 / 典型耗时 |
 |---|---|---|
 | 环境检查 | `run.bat precheck` / `fingerprint --check` / `samples --verify` | — |
+| **帧时间多轮** | `run.bat fps-suite --op rotate,pan,zoom --repeat 10 --warmup 1`<br>打点开销对照：`--op rotate --ab-trace` | 每操作热身 W 轮 + 正式 N 轮，每轮各算 PresentMon p95，再取各轮 p95 的中位数/范围/CV（不把各轮帧混成一个池）；任一正式轮失败则该组不可作基线。`--ab-trace`：trace 关/开交替（每轮交换先后抵消漂移），给出开销是否在噪声内。报告 `data/reports/fps_suite_*.json` |
 | **外部工具** | `run.bat setup-tools` | PresentMon 缺失则 `winget install Intel.PresentMon.Console`（portable，无需管理员），再真实试采 2s 验证能按时退出、带 QPC 列。实测 2.6 在非提升、令牌不含 Performance Log Users 组时也能采本用户进程；试采失败才给权限方向提示。`precheck` 中 PresentMon 为不拦截项 |
 | **黄金 datadir** | `run.bat golden`（换被测包后重建） | 每次启动都从 `data/golden/u1` 复制全新副本作 `--datadir`（不再用 `%APPDATA%`），`meta.datadir` 留档；冷启动在清缓存前复制。配置分三类：**必需**（首启向导完成、U1 机型/预设、zh_CN）、**去噪**（关闭启动时的预设同步/更新检查）、**保持 Orca 默认**（启动画面、每日提示、操作提示、自动备份、STEP 参数框、单实例——会改变被测路径，故意不写）。`orca.datadir_mode: user` 可退回用户目录 |
 | **S1 启动** | `run.bat run-s1 --cache hot -n 5`<br>带文件：加 `--with-file <3mf>`<br>冷启动：`--cache cold`（需管理员终端） | 冷启动需 RAMMap 且进程已提权（未提权会被前置拒绝，防 UAC 挂起）｜热启动 ~16s/次 |
