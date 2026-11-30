@@ -31,6 +31,7 @@ class LaunchResult:
     t_interactive: float | None    # 主窗口可交互里程碑
     log_path_hint: str | None      # 本次启动对应的日志文件（启动后 newest）
     startup_dialogs: list = None   # 启动时处理的恢复/登录类弹窗（异常证据）
+    datadir: str | None = None     # 本次启动的 --datadir（黄金副本）；None = 用户目录
 
 
 def _find_orca_pids(process_names: list[str]) -> list[int]:
@@ -48,13 +49,24 @@ def _connect(pid: int, backend: str = "win32", timeout: int = 15):
 
 def launch(exe_path: str, process_names: list[str], args: list[str] | None = None,
            title_re: str = ".*Orca.*", visible_timeout_s: int = 120,
-           on_pid=None) -> LaunchResult:
+           on_pid=None, use_golden: bool | None = None) -> LaunchResult:
     """拉起 Orca 并等待窗口双里程碑（S1 四要素终点）。
 
     通过拉起前后进程集合差分确定新 PID（比依赖返回 PID 更稳，启动器可能转生）。
     恢复/登录类弹窗会阻塞主窗（标题为空），必须先处理再等主窗就绪。
     on_pid: 可选回调 on_pid(pid)，在发现新进程 PID 后立刻调用（供 S1 启动期采样）。
     """
+    # 黄金 datadir：复制副本在 t0（S1 计时起点）之前完成，不进入计时窗口
+    run_datadir = None
+    if use_golden is None:
+        from orca_perf.config import get_settings
+        use_golden = get_settings().datadir_mode == "golden_copy"
+    if use_golden and not any(a == "--datadir" for a in (args or [])):
+        from orca_perf.config import get_settings
+        from orca_perf.core import datadir as _dd
+        s = get_settings()
+        run_datadir = _dd.current() or _dd.arm(_dd.prepare_run_copy(s.golden_datadir, s.run_datadir_root))
+        args = ["--datadir", str(run_datadir), *(args or [])]
     before = set(_find_orca_pids(process_names))
     t0 = time.perf_counter()
     subprocess.Popen([exe_path, *(args or [])], close_fds=True)
@@ -132,7 +144,8 @@ def launch(exe_path: str, process_names: list[str], args: list[str] | None = Non
 
     lr = LaunchResult(pid=pid, t_start=t0, t_visible=t_visible,
                       t_interactive=t_interactive, log_path_hint=None,
-                      startup_dialogs=list(startup_dialogs))
+                      startup_dialogs=list(startup_dialogs),
+                      datadir=str(run_datadir) if run_datadir else None)
     try:
         extra = dismiss_startup_dialogs(pid, wait_s=10)
         if extra:

@@ -62,6 +62,16 @@ class Engine:
     def run_scenario_with(self, sc, cache_mode: CacheMode,
                           repeat_index: int = 0,
                           params: dict | None = None) -> RepeatOutcome:
+        """见 _run_scenario_with；结束时释放本轮的黄金 datadir 副本（下次启动重新复制）。"""
+        from orca_perf.core import datadir as _dd
+        try:
+            return self._run_scenario_with(sc, cache_mode, repeat_index, params)
+        finally:
+            _dd.clear()
+
+    def _run_scenario_with(self, sc, cache_mode: CacheMode,
+                           repeat_index: int = 0,
+                           params: dict | None = None) -> RepeatOutcome:
         """唯一执行路径：接收场景实例（含 GenericTimedScenario 过渡载体）。
 
         纪律只有这一份实现：自检留痕、冷态闸门、指纹漂移、落盘、清理。
@@ -95,6 +105,22 @@ class Engine:
             store.write_meta(meta)
             store.write_result(RunResult(failure=failure))
             return RepeatOutcome(store.run_id, False, None, failure)
+
+        # 黄金 datadir：在冷态清缓存之前复制好（复制会把文件读进缓存，顺序反了就不是冷启动）。
+        # 已有副本（cli 预置阶段先拉起了实例）则沿用。
+        if self.s.datadir_mode == "golden_copy":
+            from orca_perf.core import datadir as _dd
+            try:
+                dd = _dd.current() or _dd.arm(_dd.prepare_run_copy(self.s.golden_datadir, self.s.run_datadir_root))
+            except Exception as exc:
+                failure = f"黄金 datadir 不可用，本轮中止：{exc}"
+                meta.notes = failure
+                store.write_meta(meta)
+                store.write_result(RunResult(failure=failure))
+                return RepeatOutcome(store.run_id, False, None, failure)
+            meta.datadir = {"mode": "golden_copy", "golden": str(self.s.golden_datadir), "run_copy": str(dd)}
+        else:
+            meta.datadir = {"mode": "user", "path": str(self.s.datadir)}
 
         # 纪律 2：冷态真实准备（顺序铁律前段——带样本场景的副本+校验自备后调用）
         if cache_mode == CacheMode.COLD:

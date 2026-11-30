@@ -18,8 +18,16 @@ from orca_perf.core.engine import Engine
 
 
 @pytest.fixture()
-def engine(tmp_path: Path) -> Engine:
-    return Engine(device_id="it", operator="pytest", data_root=tmp_path)
+def engine(tmp_path: Path, monkeypatch) -> Engine:
+    from orca_perf.core import datadir as dd
+
+    eng = Engine(device_id="it", operator="pytest", data_root=tmp_path)
+    # 黄金 datadir 指向临时目录（monkeypatch 结束后还原全局 settings）
+    golden = tmp_path / "golden"
+    dd.write_conf(golden, dd.golden_conf())
+    monkeypatch.setitem(eng.s.raw["orca"], "golden_datadir", str(golden))
+    monkeypatch.setitem(eng.s.raw["orca"], "run_datadir_root", str(tmp_path / "datadirs"))
+    return eng
 
 
 def _load(tmp_path: Path, run_id: str, name: str) -> dict:
@@ -92,3 +100,28 @@ def test_s1_end_to_end(engine, tmp_path):
     assert [e["name"] for e in evs] == ["start", "window_visible", "window_interactive", "end"]
     result = _load(tmp_path, o.run_id, "result.json")
     assert "sampling" in result.get("metrics", {}), "采样汇总必须合并进 result"
+
+
+def test_missing_golden_datadir_fails_clearly(engine, tmp_path, monkeypatch):
+    """黄金 datadir 缺失：本轮明确失败并留痕，不得退回用户目录继续测。"""
+    from orca_perf.env import precheck as pc
+
+    good = pc.PrecheckReport(items=[pc.PrecheckItem("stub", True, "test")])
+    monkeypatch.setattr("orca_perf.core.engine.precheck.run", lambda *a, **k: good)
+    monkeypatch.setitem(engine.s.raw["orca"], "golden_datadir", str(tmp_path / "missing"))
+    o = engine.run_s1(CacheMode.HOT)
+    assert not o.ok and "黄金 datadir 不可用" in o.failure
+    assert "黄金 datadir 不可用" in _load(tmp_path, o.run_id, "result.json")["failure"]
+
+
+def test_meta_records_golden_copy(engine, tmp_path, monkeypatch):
+    """冷态被拒前，黄金副本已准备并写入 meta.datadir（顺序：复制 → 清缓存）。"""
+    from orca_perf.env import precheck as pc
+
+    good = pc.PrecheckReport(items=[pc.PrecheckItem("stub", True, "test")])
+    monkeypatch.setattr("orca_perf.core.engine.precheck.run", lambda *a, **k: good)
+    monkeypatch.setattr("orca_perf.sysplat.windows.is_admin", lambda: False)
+    o = engine.run_s1(CacheMode.COLD)
+    meta = _load(tmp_path, o.run_id, "meta.json")
+    assert meta["datadir"]["mode"] == "golden_copy"
+    assert Path(meta["datadir"]["run_copy"]).is_dir()

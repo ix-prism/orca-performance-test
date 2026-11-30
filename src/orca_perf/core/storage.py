@@ -39,6 +39,7 @@ class RunMeta:
     precheck_summary: str = ""
     fingerprint_drift: list = field(default_factory=list)
     cold_prep: dict | None = None
+    datadir: dict | None = None       # 黄金副本 / 用户目录（可复现性留档）
 
 
 @dataclass

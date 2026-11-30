@@ -34,6 +34,21 @@ class Settings:
         return Path(os.path.expandvars(v))
 
     @property
+    def datadir_mode(self) -> str:
+        """golden_copy（默认）：每次启动用黄金配置的新副本作 --datadir；user：沿用用户目录。"""
+        return str(self.raw["orca"].get("datadir_mode", "golden_copy"))
+
+    @property
+    def golden_datadir(self) -> Path:
+        p = Path(self.raw["orca"].get("golden_datadir", "data/golden/u1"))
+        return p if p.is_absolute() else PROJECT_ROOT / p
+
+    @property
+    def run_datadir_root(self) -> Path:
+        p = Path(self.raw["orca"].get("run_datadir_root", "data/cache/datadirs"))
+        return p if p.is_absolute() else PROJECT_ROOT / p
+
+    @property
     def process_names(self) -> list[str]:
         return self.raw["orca"]["process_names"]
 

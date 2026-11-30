@@ -322,6 +322,26 @@ def cmd_run(args) -> int:
             print("metrics:", _json.dumps(keep, ensure_ascii=False)[:800])
     return 0 if o.ok else 1
 
+def cmd_golden(args) -> int:
+    """生成/重建黄金 datadir（每次启动复制它作 --datadir，见 core/datadir.py）。"""
+    import json as _json
+    from orca_perf.core import datadir as _dd
+
+    s = get_settings()
+    print(f"黄金 datadir：{s.golden_datadir}（被测包 {s.exe_path}）", flush=True)
+    try:
+        m = _dd.build_golden(s.golden_datadir, s.exe_path, s.process_names, warm=not args.no_warm)
+    except Exception as e:
+        print(f"[FAIL] {e}", file=sys.stderr)
+        return 1
+    print("[OK] 必需键:", ", ".join(m["required_keys"]))
+    print("     去噪键:", _json.dumps(m["noise_app_keys"], ensure_ascii=False))
+    print("     保持 Orca 默认（会改变被测路径，故意不写）:", ", ".join(m["path_keys_left_default"]))
+    if m.get("warm"):
+        print(f"     预热启动 {m['warm']['seconds']}s，启动弹窗处理: {m['warm']['startup_dialogs'] or '无'}")
+    return 0
+
+
 def cmd_precheck(_args) -> int:
     from orca_perf.env import precheck
     s = get_settings()
@@ -497,6 +517,10 @@ def main(argv=None) -> int:
     run.set_defaults(func=cmd_run)
 
     sub.add_parser("precheck").set_defaults(func=cmd_precheck)
+
+    gd = sub.add_parser("golden", help="生成/重建黄金 datadir（每次启动复制其副本作 --datadir）")
+    gd.add_argument("--no-warm", action="store_true", help="只写配置，不预热启动一次")
+    gd.set_defaults(func=cmd_golden)
 
     fp = sub.add_parser("fingerprint")
     fp.add_argument("--check", action="store_true",

@@ -23,6 +23,7 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 | 场景 | 命令 | 前提 / 典型耗时 |
 |---|---|---|
 | 环境检查 | `run.bat precheck` / `fingerprint --check` / `samples --verify` | — |
+| **黄金 datadir** | `run.bat golden`（换被测包后重建） | 每次启动都从 `data/golden/u1` 复制全新副本作 `--datadir`（不再用 `%APPDATA%`），`meta.datadir` 留档；冷启动在清缓存前复制。配置分三类：**必需**（首启向导完成、U1 机型/预设、zh_CN）、**去噪**（关闭启动时的预设同步/更新检查）、**保持 Orca 默认**（启动画面、每日提示、操作提示、自动备份、STEP 参数框、单实例——会改变被测路径，故意不写）。`orca.datadir_mode: user` 可退回用户目录 |
 | **S1 启动** | `run.bat run-s1 --cache hot -n 5`<br>带文件：加 `--with-file <3mf>`<br>冷启动：`--cache cold`（需管理员终端） | 冷启动需 RAMMap 且进程已提权（未提权会被前置拒绝，防 UAC 挂起）｜热启动 ~16s/次 |
 | **S2 加载** | `run.bat run --scenario S2 --model <模型>` | 终点＝「载入中」进度窗 OCR 消失｜M2 ~2–3s；STEP 自动确认网格化参数框（默认 0.003mm/0.5rad） |
 | **S3 切片** | `run.bat run --scenario S3 --model <模型>` | 自动预加载｜终点＝「走线类型」面板出现｜M2 ~4s / M7 ~30s |

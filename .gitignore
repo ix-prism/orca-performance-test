@@ -22,3 +22,5 @@ cases/**/*.obj
 cases/**/*.step
 cases/**/*.stp
 cases/**/*.gcode
+# 黄金 datadir：按被测包生成（run.bat golden），环境相关不入库
+data/golden/

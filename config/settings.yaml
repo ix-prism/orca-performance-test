@@ -3,6 +3,10 @@ orca:
   # TODO: 确认被测版本安装路径（记录版本号与渠道，方案 3.3）
   exe_path: "E:/snaporca/orca性能测试/portable_bd7057c/Snapmaker_Orca/snapmaker-orca.exe"
   datadir: "%APPDATA%/Snapmaker_Orca"     # 日志与用户配置目录（方案 2.1）
+  # 每次启动从黄金配置复制全新副本作 --datadir（run.bat golden 生成；见 core/datadir.py）
+  datadir_mode: golden_copy               # golden_copy | user（user = 沿用上面的用户目录）
+  golden_datadir: "data/golden/u1"
+  run_datadir_root: "data/cache/datadirs" # 运行副本（只保留最近 5 份）
   process_names: ["snapmaker-orca.exe", "Snapmaker_Orca.exe"]
   startup:
     visible_timeout_s: 120                # S1 四要素：超时记失败不静默重试
