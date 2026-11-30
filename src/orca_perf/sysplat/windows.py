@@ -89,6 +89,17 @@ class WindowsAdapter(PlatformAdapter):
         kernel32 = ctypes.windll.kernel32
         addr = ctypes.addressof(ctypes.c_char.from_buffer(buffer))
         size = ctypes.sizeof(ctypes.c_char * len(buffer))
+        # 先尝试扩大进程工作集上限（默认上限仅数百 KB，不扩则 VirtualLock 必失败）
+        try:
+            hproc = kernel32.GetCurrentProcess()
+            cur_min, cur_max = ctypes.c_size_t(0), ctypes.c_size_t(0)
+            if kernel32.GetProcessWorkingSetSize(hproc, ctypes.byref(cur_min), ctypes.byref(cur_max)):
+                need_min = max(cur_min.value + size, size + 64 * 1024 * 1024)
+                need_max = max(cur_max.value + size, need_min + 64 * 1024 * 1024)
+                kernel32.SetProcessWorkingSetSizeEx(
+                    hproc, ctypes.c_size_t(need_min), ctypes.c_size_t(need_max), 0)
+        except Exception:
+            pass
         return bool(kernel32.VirtualLock(ctypes.c_void_p(addr), ctypes.c_size_t(size)))
 
     # ---- CPU 亲和性（psutil Windows 支持） -----------------------------------

@@ -58,12 +58,14 @@ def judge(cmp: Comparison, thresholds: dict, n_small: int = 5) -> Verdict:
         if med_w > t["yellow_pct"]:
             return Verdict(VerdictLevel.OBSERVE,
                            [f"中位数劣化 {med_w:.1f}% 落入黄线 {t['yellow_pct']}–{t['red_pct']}%"])
-        # P90：小样本不单独触线 → RETEST（按复测中位数判定）
-        if c.candidate.n <= n_small and c.baseline.n <= n_small:
-            p90_w = _worsen_pct(c.baseline.p90, c.candidate.p90)
-            if p90_w > t["p90_retest_pct"]:
+        # P90：小样本不单独触线 → RETEST；大样本（n > n_small）直接判 REGRESSION
+        p90_w = _worsen_pct(c.baseline.p90, c.candidate.p90)
+        if p90_w > t["p90_retest_pct"]:
+            if c.candidate.n <= n_small or c.baseline.n <= n_small:
                 return Verdict(VerdictLevel.RETEST,
                                [f"P90 劣化 {p90_w:.1f}% > {t['p90_retest_pct']}%（小样本等同最慢单次，触发交替复测）"])
+            return Verdict(VerdictLevel.REGRESSION,
+                           [f"P90 劣化 {p90_w:.1f}% > 红线 {t['p90_retest_pct']}%（大样本尾延迟回归）"])
         if c.candidate.unstable(thresholds.get("cv_retest", 0.10)):
             reasons.append(f"候选组 CV {c.candidate.cv_pct:.1f}% > 10%，需交替复测取证")
             return Verdict(VerdictLevel.RETEST, reasons)

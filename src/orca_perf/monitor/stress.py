@@ -29,6 +29,8 @@ class GradientRecord:
     commit_limit_gb: float
     committed_gb: float
     pagefile_note: str = "see system settings"
+    locked_chunks: int = 0
+    total_chunks: int = 0
 
 
 class MemoryHog:
@@ -42,6 +44,8 @@ class MemoryHog:
         self.lock_pages = lock_pages
         self._adapter = get_adapter()
         self._chunks: list[bytearray] = []
+        self.locked_chunks: int = 0
+        self.total_chunks: int = 0
 
     @staticmethod
     def target_bytes_for(percent: float) -> int:
@@ -63,8 +67,10 @@ class MemoryHog:
             mv = memoryview(buf)
             for off in range(0, size, PAGE):
                 mv[off] = 1
+            self.total_chunks += 1
             if self.lock_pages and adapter.supports_page_lock:
-                adapter.lock_pages(buf)
+                if adapter.lock_pages(buf):
+                    self.locked_chunks += 1
             self._chunks.append(buf)
             occupied += size
         return occupied
@@ -83,6 +89,8 @@ class MemoryHog:
             free_after_gb=round(vm_after.available / 1024**3, 2),
             commit_limit_gb=round((vm_after.total + swap.total) / 1024**3, 2),
             committed_gb=round((vm_after.total - vm_after.available) / 1024**3, 2),
+            locked_chunks=self.locked_chunks,
+            total_chunks=self.total_chunks,
         )
 
     def release(self) -> None:

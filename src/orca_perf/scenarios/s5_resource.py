@@ -118,7 +118,7 @@ class S5Compute(Scenario):
             t0 = dapp.trigger_slice(lr.pid)
             ctx.store.append_event(TimingEvent("start", t0, time.time(),
                                                detail=f"compute {sample.name}"))
-            dapp.wait_slice_done(timeout_s=int(ctx.params.get("slice_timeout_s", 900)))
+            dapp.wait_slice_done(timeout_s=int(ctx.params.get("slice_timeout_s", 900)), pid=lr.pid)
             t_end = time.perf_counter()
             ctx.store.append_event(TimingEvent("end", t_end, time.time()))
             samples = sampler.stop()
@@ -152,6 +152,13 @@ class S5Multi(Scenario):
                 lr = dapp.launch(s.exe_path, s.process_names)
                 launches.append(lr.pid)
                 dapp.load_model(lr.pid, sample, via="import")
+            # 在并发切片全程启停聚合采样（覆盖峰值区间，而非切完才采静置）
+            aggregate = ProcessSampler(launches, s.sampling["interval_s"])
+            single_samplers = {pid: ProcessSampler([pid], s.sampling["interval_s"])
+                               for pid in launches}
+            aggregate.start()
+            for sp in single_samplers.values():
+                sp.start()
             # 并行触发切片（逐个聚焦发送快捷键）
             t0 = time.perf_counter()
             ctx.store.append_event(TimingEvent("start", t0, time.time(),
@@ -165,16 +172,10 @@ class S5Multi(Scenario):
             t_end = time.perf_counter()
             ctx.store.append_event(TimingEvent("end", t_end, time.time(),
                                                detail="all_instances_cpu_quiet"))
-            # 资源采集：聚合 + 单实例
-            aggregate = ProcessSampler(launches, s.sampling["interval_s"])
-            aggregate.start()
-            time.sleep(10)                                    # 稳定期采样窗
             agg_samples = aggregate.stop()
-            for pid in launches:
-                single = ProcessSampler([pid], s.sampling["interval_s"])
-                single.start()
-                time.sleep(5)
-                ss = single.stop()
+            aggregate.save(ctx.store.dir / "samples.csv")
+            for pid, sp in single_samplers.items():
+                ss = sp.stop()
                 per_pid.setdefault(str(pid), {}).update(
                     {"single_instance": summarize_samples(ss)})
             return ScenarioResult(
@@ -218,7 +219,7 @@ class S5Gradient(Scenario):
                         sampler = ProcessSampler([lr.pid], s.sampling["interval_s"])
                         sampler.start()
                         t0 = dapp.trigger_slice(lr.pid)
-                        dapp.wait_slice_done(timeout_s=int(ctx.params.get("slice_timeout_s", 900)))
+                        dapp.wait_slice_done(timeout_s=int(ctx.params.get("slice_timeout_s", 900)), pid=lr.pid)
                         dur = (time.perf_counter() - t0) * 1000
                         samples = sampler.stop()
                         results.append({
@@ -258,7 +259,7 @@ class S5Cores(Scenario):
                         applied = stress.limit_cpu_cores(lr.pid, cores)
                     dapp.load_model(lr.pid, sample, via="import")
                     t0 = dapp.trigger_slice(lr.pid)
-                    dapp.wait_slice_done(timeout_s=int(ctx.params.get("slice_timeout_s", 900)))
+                    dapp.wait_slice_done(timeout_s=int(ctx.params.get("slice_timeout_s", 900)), pid=lr.pid)
                     dur = (time.perf_counter() - t0) * 1000
                     results.append({"cores": cores, "affinity": applied,
                                     "slice_ms": round(dur, 1)})

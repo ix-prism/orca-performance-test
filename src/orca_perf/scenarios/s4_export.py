@@ -47,6 +47,8 @@ class S4Export(Scenario):
                 "motion_segments": chk.motion_segments,
                 "has_end_mark": chk.has_end_mark,
             }
+            if ctx.params.get("effective_prep"):
+                metrics["effective_prep"] = ctx.params["effective_prep"]
             if not chk.ok:
                 return ScenarioResult(ok=False,
                                       failure=f"产物校验未过: {chk.reason}",

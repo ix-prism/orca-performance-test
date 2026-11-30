@@ -105,14 +105,17 @@ def _parse_fps(csv_path: Path) -> dict:
             continue
     if len(vals) < 10:
         raise RuntimeError(f"有效帧数过少（{len(vals)}）")
-    median_ms = statistics.median(vals)
-    p90_ms = sorted(vals)[int(len(vals) * 0.9)]
+    vals_sorted = sorted(vals)
+    median_ms = statistics.median(vals_sorted)
+    p90_ms = vals_sorted[min(len(vals_sorted) - 1, int(len(vals_sorted) * 0.9))]
+    p99_ms = vals_sorted[min(len(vals_sorted) - 1, int(len(vals_sorted) * 0.99))]
     return {
-        "frames": len(vals),
+        "frames": len(vals_sorted),
         "median_ms": round(median_ms, 2),
         "p90_ms": round(p90_ms, 2),
+        "p99_ms": round(p99_ms, 2),
         "median_fps": round(1000.0 / median_ms, 1),
-        "fps_1pct_low": round(1000.0 / p90_ms, 1),
+        "fps_1pct_low": round(1000.0 / p99_ms, 1),
     }
 
 

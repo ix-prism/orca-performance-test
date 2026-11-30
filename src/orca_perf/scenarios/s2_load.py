@@ -26,23 +26,31 @@ class S2Load(Scenario):
         model = Path(ctx.params["model"]).resolve()
         via = ctx.params.get("via", "import")
         try:
-            r = dapp.load_model(pid, model, via=via)
+            r = dapp.load_model(pid, model, via=via, timeout_s=fe.timeout_s)
             store.append_event(TimingEvent(
                 "start", r["t_start"], time.time(), detail=f"via={via} model={model.name}"))
             store.append_event(TimingEvent(
                 "end", r["t_end"], time.time(), detail=r["evidence"]))
             duration_ms = (r["t_end"] - r["t_start"]) * 1000
+            metrics = {
+                "end_evidence": r["evidence"],
+                "progress_seen": r["progress_seen"],
+                "step_param_dialog": r.get("step_param_dialog", False),
+                "step_dialog_ms": r.get("step_dialog_ms"),
+                "project_dialogs": r.get("project_dialogs", []),
+                "title_before": r["title_before"],
+                "title_after": r["title_after"],
+                "ocr_precision_s": 0.25,   # 终点判定精度（±半周期）
+            }
+            if (r["evidence"].startswith("grace_timeout")
+                    and not ctx.params.get("allow_grace_fallback")):
+                return ScenarioResult(
+                    ok=False,
+                    failure=(f"未观测到加载进度窗或标题变化（{r['evidence']}，"
+                             f"已等待 {duration_ms:.0f}ms），拒绝将兜底超时计为有效加载耗时"),
+                    pid=None, metrics=metrics)
             return ScenarioResult(
                 ok=True, duration_ms=round(duration_ms, 2), pid=None,
-                metrics={
-                    "end_evidence": r["evidence"],
-                    "progress_seen": r["progress_seen"],
-                    "step_param_dialog": r.get("step_param_dialog", False),
-                    "step_dialog_ms": r.get("step_dialog_ms"),
-                    "project_dialogs": r.get("project_dialogs", []),
-                    "title_before": r["title_before"],
-                    "title_after": r["title_after"],
-                    "ocr_precision_s": 0.25,   # 终点判定精度（±半周期）
-                })
+                metrics=metrics)
         except Exception as e:
             return ScenarioResult(ok=False, failure=str(e), pid=None)

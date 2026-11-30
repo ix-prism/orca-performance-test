@@ -23,17 +23,20 @@ class S3Slice(Scenario):
         store, fe = ctx.store, ctx.four_elements
         pid = int(ctx.params["pid"])
         try:
-            t_start = dapp.trigger_slice(pid)          # 四要素 start（Ctrl+R）
-            store.append_event(TimingEvent("start", t_start, time.time(), detail="Ctrl+R"))
-            t_end = dapp.wait_slice_done(timeout_s=fe.timeout_s)
+            t_start = dapp.trigger_slice(pid)          # 四要素 start（纯 Win32 控件点击「切片单盘」）
+            store.append_event(TimingEvent("start", t_start, time.time(), detail="win32_slice_btn"))
+            t_end = dapp.wait_slice_done(timeout_s=fe.timeout_s, pid=pid)
             store.append_event(TimingEvent("end", t_end, time.time(),
-                                           detail="ocr_toolpath_stats_appeared"))
+                                           detail="win32_print_btn_enabled"))
             duration_ms = (t_end - t_start) * 1000
+            metrics = {
+                "end_evidence": "win32_print_btn_enabled",
+                "precision_note": "优先纯 Win32 句柄 IsWindowEnabled 50ms 轮询，找不到控件时回退 OCR",
+            }
+            if ctx.params.get("effective_prep"):
+                metrics["effective_prep"] = ctx.params["effective_prep"]
             return ScenarioResult(
                 ok=True, duration_ms=round(duration_ms, 2),
-                metrics={
-                    "end_evidence": "ocr_toolpath_stats_appeared",
-                    "ocr_precision_note": "完成判定为面板出现（+半个轮询周期 0.25s）",
-                })
+                metrics=metrics)
         except Exception as e:
             return ScenarioResult(ok=False, failure=str(e))

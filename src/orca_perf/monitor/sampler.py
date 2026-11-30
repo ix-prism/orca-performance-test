@@ -111,10 +111,12 @@ class ProcessSampler:
         )
 
     def _loop(self) -> None:
-        # 预热 cpu_percent（含子进程树）
+        # 预热 cpu_percent 并写入 _proc_cache（避免首拍全 0%）
         for pid in self._effective_pids():
             try:
-                psutil.Process(pid).cpu_percent(interval=None)
+                p = psutil.Process(pid)
+                p.cpu_percent(interval=None)
+                self._proc_cache[pid] = p
             except psutil.NoSuchProcess:
                 pass
         while not self._stop.is_set():

@@ -47,11 +47,13 @@ def _connect(pid: int, backend: str = "win32", timeout: int = 15):
 
 
 def launch(exe_path: str, process_names: list[str], args: list[str] | None = None,
-           title_re: str = ".*Orca.*", visible_timeout_s: int = 120) -> LaunchResult:
+           title_re: str = ".*Orca.*", visible_timeout_s: int = 120,
+           on_pid=None) -> LaunchResult:
     """拉起 Orca 并等待窗口双里程碑（S1 四要素终点）。
 
     通过拉起前后进程集合差分确定新 PID（比依赖返回 PID 更稳，启动器可能转生）。
     恢复/登录类弹窗会阻塞主窗（标题为空），必须先处理再等主窗就绪。
+    on_pid: 可选回调 on_pid(pid)，在发现新进程 PID 后立刻调用（供 S1 启动期采样）。
     """
     before = set(_find_orca_pids(process_names))
     t0 = time.perf_counter()
@@ -68,6 +70,11 @@ def launch(exe_path: str, process_names: list[str], args: list[str] | None = Non
         time.sleep(0.2)
     if pid is None:
         raise RuntimeError("30 秒内未发现新 Orca 进程（检查 exe_path / process_names）")
+    if on_pid is not None:
+        try:
+            on_pid(pid)
+        except Exception:
+            pass
 
     t_visible = t_interactive = None
     startup_dialogs: list[str] = []
@@ -124,11 +131,14 @@ def launch(exe_path: str, process_names: list[str], args: list[str] | None = Non
         raise RuntimeError(f"{visible_timeout_s}s 内主窗口未就绪（弹窗处理记录: {startup_dialogs}）")
 
     lr = LaunchResult(pid=pid, t_start=t0, t_visible=t_visible,
-                      t_interactive=t_interactive, log_path_hint=None)
+                      t_interactive=t_interactive, log_path_hint=None,
+                      startup_dialogs=list(startup_dialogs))
     try:
-        lr.startup_dialogs = dismiss_startup_dialogs(pid, wait_s=10)
+        extra = dismiss_startup_dialogs(pid, wait_s=10)
+        if extra:
+            lr.startup_dialogs.extend(extra)
     except Exception:
-        lr.startup_dialogs = []
+        pass
     return lr
 
 
@@ -155,7 +165,10 @@ def quit_orca(pid: int, graceful_s: float = 30.0) -> str:
                             txt = (c.window_text() or "").strip()
                             if any(k in txt for k in
                                    ("不保存", "放弃", "Don't Save")) or txt.rstrip("(&N)") == "否":
-                                c.click_input()
+                                try:
+                                    c.click()
+                                except Exception:
+                                    c.click_input()
                                 handled = True
                                 break
                         except Exception:
@@ -401,6 +414,8 @@ def _handle_project_dialogs(conn, handled: list[str]) -> None:
                        ("自定义的预设", ("确认", "确定", "OK")),
                        # 切换打印机/工艺时问是否保存旧预设修改——不保存，丢弃即可
                        ("放弃或保留更改", ("放弃", "Discard"))):
+        if kw in handled:
+            continue
         dlg = _dialog_by_title(conn, kw, timeout_s=0)
         if dlg is None:
             continue
@@ -416,7 +431,8 @@ def _handle_project_dialogs(conn, handled: list[str]) -> None:
 
 def load_model(pid: int, model_path: Path, via: str = "import",
                progress_words: list[str] | None = None,
-               grace_s: float | None = None) -> dict:
+               grace_s: float | None = None,
+               timeout_s: int = 600) -> dict:
     """S2：加载模型。via=import（Ctrl+I）| open_project（Ctrl+O，3MF）。
 
     四要素：start = 点击"打开(O)"时刻；end = 进度弹窗"载入中/加载文件"消失
@@ -499,7 +515,7 @@ def load_model(pid: int, model_path: Path, via: str = "import",
             try:
                 ocr.wait_appear(words, timeout_s=2.0, poll_s=0.2)
                 seen_progress = True
-                t_end = ocr.wait_disappear(words, timeout_s=120, poll_s=0.2).t_detected
+                t_end = ocr.wait_disappear(words, timeout_s=timeout_s, poll_s=0.2).t_detected
                 evidence = "ocr_progress_gone"
                 break
             except TimeoutError_:
@@ -520,20 +536,99 @@ def load_model(pid: int, model_path: Path, via: str = "import",
             "title_before": title_before, "title_after": _main_window_title(conn)}
 
 
+def _find_win32_ctrl(main_w, text: str):
+    """在主窗口 Win32 子控件树中按精确文本定位控件（非插装纯控件定位）。"""
+    try:
+        for c in main_w.descendants():
+            try:
+                if (c.window_text() or "").strip() == text:
+                    return c
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return None
+
+
 def trigger_slice(pid: int) -> float:
-    """S3：触发切片（Ctrl+R = 切片单盘）。返回四要素 start。"""
+    """S3：纯控件触发切片（优先 Win32 点击「切片单盘」，回退 Ctrl+R）。
+
+    便携包实测（非插装）：「切片单盘」为带文本的 wxWindowNR 控件；
+    用 Win32 WM_LBUTTONDOWN/UP（btn.click()）直接触发，不依赖前台焦点与坐标，
+    且在空启动停留在首页时会自动先点「准备」页签。
+    """
     import time as _t
     import pywinauto.keyboard as kb
     conn = _connect(pid)
-    _focus_main(conn)
+    main = _focus_main(conn)
     _t.sleep(0.2)
+    btn = _find_win32_ctrl(main, "切片单盘")
+    if btn is not None and not btn.is_visible():
+        prep_tab = _find_win32_ctrl(main, "准备")
+        if prep_tab is not None:
+            try:
+                prep_tab.click()
+            except Exception:
+                prep_tab.click_input()
+            _t.sleep(0.6)
+            btn = _find_win32_ctrl(main, "切片单盘")
     t_start = _t.perf_counter()
+    if btn is not None and btn.is_visible():
+        try:
+            btn.click()
+            return t_start
+        except Exception:
+            try:
+                btn.click_input()
+                return t_start
+            except Exception:
+                pass
     kb.send_keys("^r")
     return t_start
 
 
-def wait_slice_done(timeout_s: int = 1800) -> float:
-    """S3 终点：OCR 等待"走线类型"统计面板出现（完成后自动切预览页）。"""
+def wait_slice_done(timeout_s: int = 1800, pid: int | None = None) -> float:
+    """S3 终点：优先纯 Win32 句柄状态机（「打印」按钮 IsWindowEnabled 翻转 False→True），
+    无 pid 或找不到控件时回退 OCR 等待「走线类型」面板出现。
+
+    缓存 HWND 后直接轮询 user32.IsWindowEnabled（50ms 精度、O(1) 开销），
+    避免切片期间反复 descendants() 遇到临时句柄销毁抛出 InvalidWindowHandle。
+    """
+    import ctypes
+    import time as _t
+
+    if pid is not None:
+        try:
+            conn = _connect(pid)
+            main_w = _main_window(conn)
+            print_btn = _find_win32_ctrl(main_w, "打印")
+            slice_btn = _find_win32_ctrl(main_w, "切片单盘")
+            if print_btn is not None:
+                u32 = ctypes.windll.user32
+                ph = print_btn.handle
+                sh = slice_btn.handle if slice_btn is not None else None
+                deadline = _t.perf_counter() + timeout_s
+                # 若触发瞬间旧状态尚未复位，先等 print 变为 disabled 或 slice 变为 disabled（最多 2s）
+                t_arm = _t.perf_counter() + 2.0
+                while _t.perf_counter() < t_arm:
+                    if not bool(u32.IsWindowEnabled(ph)):
+                        break
+                    _t.sleep(0.05)
+                while _t.perf_counter() < deadline:
+                    if not u32.IsWindow(ph):
+                        break  # 句柄失效，转回退逻辑
+                    pe = bool(u32.IsWindowEnabled(ph))
+                    se = bool(u32.IsWindowEnabled(sh)) if (sh and u32.IsWindow(sh)) else False
+                    if pe and not se:
+                        return _t.perf_counter()
+                    _t.sleep(0.05)
+                if _t.perf_counter() >= deadline:
+                    raise TimeoutError_(f"等待切片完成超时 {timeout_s}s（Win32 控件「打印」未变为可用）")
+        except TimeoutError_:
+            raise
+        except Exception:
+            pass
+
     from orca_perf.config import get_settings
     from orca_perf.driver import ocr
     cfg = (get_settings().ui or {}).get("ocr", {})
@@ -614,10 +709,13 @@ def trigger_export(pid: int, unique_out_path: Path,
         raise TimeoutError_("G-code 另存对话框未出现（主体按钮坐标可能需校准）")
 
     # ④ 若存在可切的类型 ComboBox（含纯 gcode 项）则强制切换；本通道默认即 *.gcode
+    # 用对话框相对纵坐标（下半区）代替写死的 top > 900，兼容 1080P/高 DPI 缩放屏
+    dr = dlg.rectangle()
+    mid_y = dr.top + (dr.bottom - dr.top) // 2
     save_type = ""
     for c in dlg.descendants():
         try:
-            if c.friendly_class_name() == "ComboBox" and c.rectangle().top > 900:
+            if c.friendly_class_name() == "ComboBox" and c.rectangle().top > mid_y:
                 items = [str(x) for x in c.item_texts()]
                 want = next((i for i, x in enumerate(items)
                              if "*" in x and "gcode" in x.lower() and "3mf" not in x.lower()),
@@ -635,9 +733,10 @@ def trigger_export(pid: int, unique_out_path: Path,
     def _w(c):
         r = c.rectangle()
         return r.right - r.left
+    min_edit_w = max(200, int((dr.right - dr.left) * 0.3))
     edits = [c for c in dlg.descendants()
-             if c.friendly_class_name() == "Edit" and _w(c) > 500
-             and c.rectangle().top > 900]
+             if c.friendly_class_name() == "Edit" and _w(c) > min_edit_w
+             and c.rectangle().top > mid_y]
     if not edits:
         raise RuntimeError("另存对话框中未找到文件名输入框")
     name_edit = max(edits, key=_w)
@@ -671,7 +770,8 @@ def nudge_layer_height(pid: int, value: str = "0.205") -> str:
         try:
             if c.friendly_class_name() == "Edit":
                 r = c.rectangle()
-                if (c.window_text() or "").strip() in ("0.2", "0.20", "0.205") and                         r.left < 600 and (r.right - r.left) < 200:
+                if ((c.window_text() or "").strip() in ("0.2", "0.20", "0.205", "0.21", "0.210")
+                        and r.left < 600 and (r.right - r.left) < 200):
                     target = c
                     break
         except Exception:
@@ -724,8 +824,19 @@ def rotate_viewport(pid: int, seconds: float = 15.0, radius: int = 260,
 
 def goto_prepare_tab(pid: int) -> None:
     """切回「准备」页（长稳每轮切片前调用，避免预览页残留面板伪造终点）。"""
+    import time as _t
     conn = _connect(pid)
-    # UIA：页签为 Pane，标题含"准备"
+    # 优先纯 Win32 控件点击「准备」（无需硬件鼠标焦点）
+    try:
+        main_w = _main_window(conn)
+        prep = _find_win32_ctrl(main_w, "准备")
+        if prep is not None:
+            prep.click()
+            _t.sleep(0.3)
+            return
+    except Exception:
+        pass
+    # UIA 回退：页签为 Pane，标题含"准备"
     try:
         from pywinauto import Application
         uia = Application(backend="uia").connect(process=pid, timeout=10)

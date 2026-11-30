@@ -153,8 +153,9 @@ def cmd_suite(args) -> int:
             else:
                 lr = dapp.launch(s.exe_path, s.process_names)
                 try:
+                    via = _effective_via(path, args.via)
+                    prep = None
                     if scen in ("S3", "S4"):
-                        via = _effective_via(path, args.via)
                         print(f"  预置: 打开项目 {path.name}（via={via}）…", flush=True)
                         res = dapp.load_model(lr.pid, path, via=via)     # 预置（窗口外）
                         print(f"  预置: 加载完成 evidence={res['evidence']} "
@@ -167,10 +168,12 @@ def cmd_suite(args) -> int:
                             t_sl = _t.time()
                             dapp.trigger_slice(lr.pid)
                             print("  预置: 切片中（不计时）…", flush=True)
-                            dapp.wait_slice_done(timeout_s=600)           # 预置（窗口外）
+                            dapp.wait_slice_done(timeout_s=600, pid=lr.pid)  # 预置（窗口外）
                             print(f"  预置: 切片完成 {_t.time()-t_sl:.1f}s", flush=True)
                     params = {"pid": lr.pid, "model": str(path), "sample": name,
-                              "min_free_mem_gb": args.min_free_gb}
+                              "via": via, "min_free_mem_gb": args.min_free_gb}
+                    if prep is not None:
+                        params["effective_prep"] = prep
                     if scen == "S4":
                         params["out_dir"] = str(out_dir)
                     o = eng.run_scenario(scen, cache, repeat_index=i, params=params)
@@ -269,6 +272,7 @@ def cmd_run(args) -> int:
                 print(f"预置: 加载完成 evidence={res['evidence']} "
                       f"dialogs={res.get('project_dialogs', [])}", flush=True)
                 prep = dapp.ensure_printer(lr.pid)                # 统一机型（项目类 3MF）
+                params["effective_prep"] = prep
                 print(f"预置: 打印机={prep['printer']} 工艺={prep['process']}"
                       f"{'（已切换）' if prep['changed'] else ''} "
                       f"二次弹窗={prep.get('dialogs', [])}", flush=True)
@@ -276,7 +280,7 @@ def cmd_run(args) -> int:
                     t_sl = _t.time()
                     dapp.trigger_slice(lr.pid)
                     print("预置: 切片中（不计时）…", flush=True)
-                    dapp.wait_slice_done(timeout_s=600)           # 预置（计时窗口外）
+                    dapp.wait_slice_done(timeout_s=600, pid=lr.pid)  # 预置（计时窗口外）
                     print(f"预置: 切片完成 {_t.time()-t_sl:.1f}s", flush=True)
             else:
                 params["via"] = via
