@@ -27,16 +27,25 @@ class S1Launch(Scenario):
                 "start", time.perf_counter(), time.time(),
                 detail=f"with_file={with_file}"))
             t0 = time.perf_counter()
+            def _start_sampler(new_pid: int) -> None:
+                nonlocal pid, sampler
+                pid = new_pid
+                sampler = ProcessSampler(pids=[new_pid],
+                                         interval_s=s.sampling["interval_s"])
+                sampler.start()
+
             lr = dapp.launch(
                 s.exe_path, s.process_names,
                 args=[str(with_file)] if with_file else None,
                 title_re=s.ui["selectors"]["main_window_title_re"],
                 visible_timeout_s=fe.timeout_s,
+                on_pid=_start_sampler,
             )
             pid = lr.pid
-            sampler = ProcessSampler(pids=[pid],
-                                     interval_s=s.sampling["interval_s"])
-            sampler.start()
+            if sampler is None:
+                sampler = ProcessSampler(pids=[pid],
+                                         interval_s=s.sampling["interval_s"])
+                sampler.start()
             if lr.t_visible:
                 store.append_event(TimingEvent(
                     "window_visible", lr.t_visible, time.time(), detail=f"pid={pid}"))

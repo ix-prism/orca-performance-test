@@ -68,7 +68,7 @@ class S7LongStability(Scenario):
                     dapp.nudge_layer_height(pid, v)
                     nudge_log.append(v)
                 t0 = dapp.trigger_slice(pid)
-                dapp.wait_slice_done(timeout_s=timeout_s)
+                dapp.wait_slice_done(timeout_s=timeout_s, pid=pid)
                 dur = (time.perf_counter() - t0) * 1000
                 time.sleep(settle_s)                    # 固定时点静置
                 ws = _ws_mb(pid)

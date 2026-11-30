@@ -30,7 +30,12 @@ class WinRtOcrEngine:
 
     def __init__(self, language: str = "zh-Hans-CN"):
         import winocr
-        from winsdk.windows.media.ocr import OcrEngine
+        OcrEngine = getattr(winocr, "OcrEngine", None)
+        if OcrEngine is None:
+            try:
+                from winrt.windows.media.ocr import OcrEngine
+            except ImportError:
+                from winsdk.windows.media.ocr import OcrEngine
         available = {l.language_tag for l in OcrEngine.available_recognizer_languages}
         if language not in available:
             raise RuntimeError(

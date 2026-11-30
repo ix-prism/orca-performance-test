@@ -36,8 +36,9 @@ def test_finalize_severity_order():
 def test_signal_registry_and_unknown():
     from orca_perf.driver.signals import WAITERS, resolve_waiter
     assert "window_visible" in WAITERS and "window_interactive" in WAITERS
+    assert "result_exportable" in WAITERS
     with pytest.raises(KeyError, match="未实现"):
-        resolve_waiter("result_exportable")   # blackbox 待接入的声明信号
+        resolve_waiter("preview_interactive")   # 尚未接入的声明信号
 
 
 def test_config_validation_passes():

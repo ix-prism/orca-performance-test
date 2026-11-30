@@ -79,6 +79,9 @@ def cmd_suite(args) -> int:
     from orca_perf.stats.metrics import summarize
 
     s = get_settings()
+    if getattr(args, "bridge_check", False):
+        from orca_perf.driver import bridge as _bridge
+        print(f"[bridge-check] orca-test-bridge 已激活，端口 {_bridge.enable()}")
     scen = args.scenario
     if scen not in ("S1", "S2", "S3", "S4"):
         print("suite 仅适用于 S1–S4；S5/S7 子场景自带循环", file=sys.stderr)
@@ -153,8 +156,9 @@ def cmd_suite(args) -> int:
             else:
                 lr = dapp.launch(s.exe_path, s.process_names)
                 try:
+                    via = _effective_via(path, args.via)
+                    prep = None
                     if scen in ("S3", "S4"):
-                        via = _effective_via(path, args.via)
                         print(f"  预置: 打开项目 {path.name}（via={via}）…", flush=True)
                         res = dapp.load_model(lr.pid, path, via=via)     # 预置（窗口外）
                         print(f"  预置: 加载完成 evidence={res['evidence']} "
@@ -173,7 +177,9 @@ def cmd_suite(args) -> int:
                             dapp.wait_slice_done(timeout_s=600, pid=lr.pid)  # 预置（窗口外）
                             print(f"  预置: 切片完成 {_t.time()-t_sl:.1f}s", flush=True)
                     params = {"pid": lr.pid, "model": str(path), "sample": name,
-                              "min_free_mem_gb": args.min_free_gb, "prep": prep}
+                              "via": via, "min_free_mem_gb": args.min_free_gb, "prep": prep}
+                    if prep is not None:
+                        params["effective_prep"] = prep
                     if scen == "S4":
                         params["out_dir"] = str(out_dir)
                     o = eng.run_scenario(scen, cache, repeat_index=i, params=params)
@@ -224,6 +230,9 @@ def cmd_run(args) -> int:
     from orca_perf.driver import app as dapp
 
     s = get_settings()
+    if getattr(args, "bridge_check", False):
+        from orca_perf.driver import bridge as _bridge
+        print(f"[bridge-check] orca-test-bridge 已激活，端口 {_bridge.enable()}")
     scen = args.scenario
     params: dict = {"min_free_mem_gb": args.min_free_gb}
     for kv in args.param:
@@ -273,6 +282,7 @@ def cmd_run(args) -> int:
                       f"dialogs={res.get('project_dialogs', [])}", flush=True)
                 prep = dapp.ensure_printer(
                     lr.pid, strict=not args.allow_project_preset)     # 统一机型（项目类 3MF）
+                params["effective_prep"] = prep
                 print(f"预置: 打印机={prep['printer']} 工艺={prep['process']}"
                       f"{'（已切换）' if prep['changed'] else ''} "
                       f"二次弹窗={prep.get('dialogs', [])}", flush=True)
@@ -456,6 +466,7 @@ def main(argv=None) -> int:
     suite.add_argument("--min-free-gb", type=float, default=8.0)
     suite.add_argument("--device", default="")
     suite.add_argument("--operator", default="")
+    suite.add_argument("--bridge-check", action="store_true", help="激活 orca-test-bridge，在计时窗口外用桥内部状态复核 S2/S3 终点（需插桩包；正式基线勿开）")
     suite.set_defaults(func=cmd_suite)
 
     run = sub.add_parser("run", help="通用场景执行（S1–S7 及子场景）")
@@ -478,6 +489,7 @@ def main(argv=None) -> int:
     run.add_argument("--param", action="append", default=[], help="key=value，可重复")
     run.add_argument("--device", default="")
     run.add_argument("--operator", default="")
+    run.add_argument("--bridge-check", action="store_true", help="激活 orca-test-bridge，在计时窗口外用桥内部状态复核 S2/S3 终点（需插桩包；正式基线勿开）")
     run.set_defaults(func=cmd_run)
 
     sub.add_parser("precheck").set_defaults(func=cmd_precheck)

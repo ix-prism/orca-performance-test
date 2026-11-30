@@ -36,3 +36,14 @@ devices:
     disk: "1TB SSD"
     os: "Windows 11"
     notes: OOM 边界与低配端到端参考（批次二一次性采集，插电+高性能模式管控）
+  - id: laptop-jv2nvufh
+    role: local_dev
+    hostname: LAPTOP-JV2NVUFH
+    cpu: "AMD Ryzen 7 H 260"
+    gpu: "AMD Radeon 780M"
+    ram_gb: 32
+    memory:
+      speed_mt_s: 7500
+    disk: "UMIS RPJYJ1T24RLS1QWY"
+    os: "Windows 11 (build 26200)"
+    notes: 本机调试与验证环境（含 GameViewer / Oray 虚拟显示驱动）

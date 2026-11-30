@@ -1,7 +1,7 @@
 # 全局设置 —— 对应方案 3.x / 5.x / 6.x / 7.2
 orca:
   # TODO: 确认被测版本安装路径（记录版本号与渠道，方案 3.3）
-  exe_path: "D:/ruanjian/orca/Snapmaker_Orca/snapmaker-orca.exe"
+  exe_path: "E:/snaporca/orca性能测试/portable_bd7057c/Snapmaker_Orca/snapmaker-orca.exe"
   datadir: "%APPDATA%/Snapmaker_Orca"     # 日志与用户配置目录（方案 2.1）
   process_names: ["snapmaker-orca.exe", "Snapmaker_Orca.exe"]
   startup:

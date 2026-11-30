@@ -1,4 +1,4 @@
-source_dir: D:/模型/gcode导出模型/Models
+source_dir: E:/snaporca/orca性能测试/models_cases/Models
 generated: '2026-11-26 16:09:11'
 note: G-code 导出用例集：suite --scenario S4 --case-set export 使用；Bambu 等项目由预置自动切到 Snapmaker U1 + 0.20mm Standard
 cases:

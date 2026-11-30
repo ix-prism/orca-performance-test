@@ -61,15 +61,20 @@ def _wait_load_progress_closed(pid: int) -> float:
     return res.t_detected
 
 
+def _wait_result_exportable(pid: int) -> float:
+    """S3 状态型终点（纯 Win32 控件）：切片完成且「打印」按钮可用。"""
+    from orca_perf.driver import app as dapp
+    return dapp.wait_slice_done(timeout_s=1800, pid=pid)
+
+
 WAITERS: dict[str, object] = {
     "window_visible": _wait_window_visible,
     "window_interactive": _wait_window_interactive,
     # OCR 消失型终点（S2）：加载进度窗文字消失——UIA 不可见时的 fallback 信号。
     # 判定精度 = ± 轮询周期（settings ui.ocr.poll_s）；超时与关键词均可配置。
     "load_progress_closed": _wait_load_progress_closed,
-    # 以下信号依赖 blackbox 选择器/观测点，接入后在 scenarios 中启用：
-    # "result_exportable": ...      （S3 终点 1：导出控件可用——状态型，OCR 不适用）
-    # "preview_interactive": ...    （S3 终点 2：预览可交互——状态型，OCR 不适用）
+    # S3 状态型终点（纯 Win32 控件 IsWindowEnabled 翻转）
+    "result_exportable": _wait_result_exportable,
 }
 
 
@@ -106,7 +111,8 @@ def wait_file_write_complete(path: Path, timeout_s: int,
                 last_size, last_change = size, time.perf_counter()
             stable_for = time.perf_counter() - last_change
             if size > 0 and stable_for >= min_stable_s and not _file_locked(path):
-                return time.perf_counter()
+                # 返回最后一次写入完成的时刻（剔除 min_stable_s 稳态确认等待）
+                return last_change
         time.sleep(poll_s)
     raise TimeoutError_(
         f"等待文件写入完成超时 {timeout_s}s（existed={existed}, last_size={last_size}）"
