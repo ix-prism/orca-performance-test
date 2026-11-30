@@ -65,7 +65,7 @@ def _run_presentmon(exe: str, out_csv: Path, seconds: float,
     """
     err_path = out_csv.with_suffix(".stderr.txt")
     target = ["--process_id", str(pid)] if pid else ["--process_name", process_name]
-    v2 = [exe, *target, "--output_file", str(out_csv), "--v1_metrics",
+    v2 = [exe, *target, "--output_file", str(out_csv), "--v1_metrics", "--qpc_time",
           "--timed", str(int(seconds)), "--no_console_stats"]
     with open(err_path, "wb") as f:
         p = subprocess.Popen(v2, stdout=subprocess.DEVNULL, stderr=f)
@@ -130,56 +130,125 @@ def _presentmon_error(code: int | None, err_path: Path) -> str:
 
 
 class S7Fps(Scenario):
+    """视图操作帧时间：定速真实输入（SendInput）+ PresentMon（规范指标）+ 可选画布 trace（诊断）。
+
+    params：op=rotate|pan|zoom（默认 rotate）；seconds（默认 15）；hz（注入频率，拖动默认 240、
+    滚轮默认 60，应 ≥ 刷新率）；sample（模型，默认 M3，缺失时回退 M2）；
+    perf_trace=True（需 orca-test-bridge 插装包：设置 ORCA_PERF_TRACE 并把 trace 写进本轮目录）。
+    注入达成率 < 90% 目标频率时本轮作废（帧间隔会被输入稀疏支配）。
+    """
     scenario_id = "S7_FPS"
 
     def execute(self, ctx: ScenarioContext) -> ScenarioResult:
+        import os
+        from orca_perf.driver import input_drive as drive
+        from orca_perf.stats import frames as fstats
+
         store, s = ctx.store, ctx.settings
-        seconds = float(ctx.params.get("seconds", 15))
-        m3 = ctx.params.get("sample")
-        sample = Path(m3).resolve() if m3 else (Path(__file__).resolve().parents[3] /
-                                                "cases/models/M3/M3_big.3mf").resolve()
+        seconds = float(ctx.params.get("seconds") or 15)
+        op = str(ctx.params.get("op") or "rotate")
+        if op not in ("rotate", "pan", "zoom"):
+            return ScenarioResult(ok=False, failure=f"未知 op={op}（rotate/pan/zoom）")
+        hz = float(ctx.params.get("hz") or (60 if op == "zoom" else 240))
+        root = Path(__file__).resolve().parents[3]
+        # --model 给的是路径（params["model"]）；params["sample"] 可能只是名字（stem）
+        m3 = ctx.params.get("model") or ctx.params.get("sample")
+        if m3 and Path(m3).exists():
+            sample = Path(m3).resolve()
+        else:
+            sample = (root / "cases/models/M3/M3_big.3mf").resolve()
+            if not sample.exists():
+                sample = (root / "cases/models/M2/M2_medium.stl").resolve()
         presentmon = _find_presentmon(s.ui.get("selectors", {}))
-        if presentmon is None:
-            return ScenarioResult(
-                ok=False,
-                failure=("未找到 PresentMon（settings.ui.selectors.presentmon_exe 或 PATH）。"
-                         "安装：winget install --id Intel.PresentMon.Console 或官方发布页下载；"
-                         "安装后重跑本场景（帧率为外部工具口径，不以其他指标替代）。"))
-        lr = dapp.launch(s.exe_path, s.process_names)
+
+        trace_path = store.dir / "perf_trace.csv"
+        want_trace = bool(ctx.params.get("perf_trace"))
+        saved_env = {k: os.environ.get(k) for k in ("ORCA_PERF_TRACE", "ORCA_PERF_TRACE_FILE")}
+        if want_trace:
+            os.environ["ORCA_PERF_TRACE"] = "1"
+            os.environ["ORCA_PERF_TRACE_FILE"] = str(trace_path)
+        try:
+            lr = dapp.launch(s.exe_path, s.process_names)
+        finally:
+            for k, v in saved_env.items():       # 只影响被测实例，不泄漏到后续场景
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
         pid = lr.pid
         csv_path = store.dir / "presentmon.csv"
         err_path = csv_path.with_suffix(".stderr.txt")
+        metrics: dict = {"op": op, "sample": sample.name, "presentmon_exe": presentmon or ""}
+        failure = ""
+        drv = None
+        p = None
         try:
             dapp.load_model(pid, sample, via="import")
-            time.sleep(1.5)                          # 场景稳定后再旋转
-            p, err_path = _run_presentmon(presentmon, csv_path, seconds, pid=pid)
-            if p.poll() is not None:                 # 采样器起不来：不旋转，直接报明
-                raise RuntimeError(_presentmon_error(p.returncode, err_path))
+            time.sleep(1.5)                          # 场景稳定后再操作
+            conn = dapp._connect(pid)
+            main = dapp._focus_main(conn)
+            r = main.rectangle()
+            cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+            refresh = drive.refresh_rate_for_window(int(main.handle))
+            metrics["refresh_hz"] = refresh
+            if presentmon is not None:
+                p, err_path = _run_presentmon(presentmon, csv_path, seconds + 2, pid=pid)
+                if p.poll() is not None:
+                    raise RuntimeError(_presentmon_error(p.returncode, err_path))
             t_start = time.perf_counter()
-            store.append_event(TimingEvent("start", t_start, time.time(),
-                                           detail=f"rotate {seconds}s"))
-            dapp.rotate_viewport(pid, seconds=seconds)
-            try:
-                p.wait(timeout=seconds + 30)
-            finally:
-                if p.poll() is None:
-                    p.terminate()
+            store.append_event(TimingEvent("start", t_start, time.time(), detail=f"{op} {seconds}s @{hz:g}Hz"))
+            if op == "rotate":
+                drv = drive.drag_rotate(cx, cy, seconds, hz)
+            elif op == "pan":
+                drv = drive.drag_pan(cx, cy, seconds, hz)
+            else:
+                drv = drive.wheel_zoom(cx, cy, seconds, hz)
             t_end = time.perf_counter()
             store.append_event(TimingEvent("end", t_end, time.time()))
-            if p.returncode not in (0, None):
-                raise RuntimeError(_presentmon_error(p.returncode, err_path))
-            fps = _parse_fps(csv_path)
-            return ScenarioResult(
-                ok=True, duration_ms=round((t_end - t_start) * 1000, 1),
-                metrics={"presentmon": "application-present (MsBetweenPresents)",
-                         **fps, "csv": str(csv_path)})
+            metrics["input"] = drv.to_dict()
+            if drv.achieved_hz < 0.9 * hz:
+                failure = f"注入达成率不足：{drv.achieved_hz}Hz < 90% × {hz:g}Hz，帧间隔会被输入稀疏支配，本轮作废"
+            if refresh and op != "zoom" and hz < refresh:
+                metrics["input_warning"] = f"注入频率 {hz:g}Hz 低于刷新率 {refresh}Hz"
+            if p is not None:
+                try:
+                    p.wait(timeout=seconds + 30)
+                finally:
+                    if p.poll() is None:
+                        p.terminate()
+                if p.returncode not in (0, None):
+                    raise RuntimeError(_presentmon_error(p.returncode, err_path))
+                vals, how = fstats.presentmon_window_intervals(csv_path, drv.qpc_start, drv.qpc_end, drv.qpc_freq)
+                metrics["presentmon"] = {"source": "MsBetweenPresents", "window": how,
+                                         **fstats.frame_stats(vals, refresh), "csv": str(csv_path)}
+            else:
+                failure = failure or ("未找到 PresentMon：规范帧时间指标缺失，本轮仅诊断数据、不入基线。"
+                                      "安装：winget install --id Intel.PresentMon.Console（采样需管理员或 "
+                                      "Performance Log Users 组）")
         except Exception as e:
-            return ScenarioResult(
-                ok=False, failure=str(e),
-                metrics={"csv": str(csv_path) if csv_path.exists() else "",
-                         "stderr": str(err_path) if err_path.exists() else ""})
+            failure = str(e)
         finally:
             try:
-                dapp.quit_orca(pid, graceful_s=30)
+                dapp.quit_orca(pid, graceful_s=30)      # 优雅退出会把 trace 尾部刷盘
             except Exception:
                 pass
+
+        if want_trace:
+            if trace_path.exists() and drv is not None:
+                try:
+                    tr = fstats.read_perf_trace(trace_path)
+                    canvas = None if op == "zoom" else "view3d"
+                    metrics["canvas_trace"] = {
+                        "note": "诊断分解（插装包），不替代 PresentMon 指标",
+                        **fstats.trace_window_stats(tr, drv.qpc_start, drv.qpc_end, metrics.get("refresh_hz"), canvas),
+                        "file": str(trace_path),
+                    }
+                except Exception as e:
+                    metrics["canvas_trace"] = {"error": str(e)}
+            else:
+                metrics["canvas_trace"] = {"error": "未生成 trace 文件（被测包不是带 PerfTrace 的插装包？）"}
+
+        if failure:
+            return ScenarioResult(ok=False, failure=failure, metrics=metrics)
+        dur = round((drv.qpc_end - drv.qpc_start) * 1000.0 / drv.qpc_freq, 1)
+        return ScenarioResult(ok=True, duration_ms=dur, metrics=metrics)

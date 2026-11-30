@@ -244,6 +244,8 @@ def cmd_run(args) -> int:
         params.setdefault("sample", model.stem)
     if args.sample:
         params["sample"] = args.sample
+    if getattr(args, "perf_trace", False):
+        params["perf_trace"] = True
     for fld in ("duration_s", "instances", "cycles", "seconds"):
         v = getattr(args, fld)
         if v is not None:
@@ -484,6 +486,8 @@ def main(argv=None) -> int:
     run.add_argument("--cores", type=int, default=None)
     run.add_argument("--cycles", type=int, default=None)
     run.add_argument("--seconds", type=float, default=None)
+    run.add_argument("--perf-trace", action="store_true", dest="perf_trace",
+                     help="S7_FPS：开启 ORCA_PERF_TRACE 画布帧/提交打点（需 orca-test-bridge 插装包，诊断用）")
     run.add_argument("--out-dir", default=None)
     run.add_argument("--min-free-gb", type=float, default=8.0)
     run.add_argument("--param", action="append", default=[], help="key=value，可重复")

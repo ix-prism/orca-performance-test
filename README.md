@@ -30,7 +30,7 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 | **矩阵采样** | `run.bat suite --scenario S2 --samples M1,M2,M7 --repeat 5` | 多样本×多次、每次全新实例、自动 n/中位/P90/CV |
 | **S5 资源** | `run.bat run --scenario S5_IDLE --duration 600`<br>`S5_RENDER`（旋转，~300s）｜`S5_COMPUTE`（切片峰值）<br>`S5_MULTI --instances 2`｜`S5_GRADIENT --tiers 0,25,50,75`｜`S5_CORES --cores 4` | 梯度全档需 ≥30GB 可用内存的干净环境 |
 | **S7 长稳** | `run.bat run --scenario S7_LS --cycles 30` | 30 轮约 2–3h；3 轮快验 `--cycles 3`；泄漏结论需 n≥10 |
-| **S7 帧率** | `run.bat run --scenario S7_FPS --seconds 15` | 需 PresentMon Console + 管理员/Performance Log Users 组（缺失时原文报错并留 stderr） |
+| **S7 帧率 / 视图操作** | `run.bat run --scenario S7_FPS --seconds 15 --param op=rotate`（`op=pan` / `op=zoom`）<br>插装包诊断：加 `--perf-trace` | SendInput 定速注入（拖动默认 240Hz、滚轮 60Hz，应 ≥ 刷新率；达成率 <90% 本轮作废）；PresentMon 以 `--qpc_time` 采样并按注入窗口截取 → `p95_ms` + `over_budget_pct`（预算 = 1000/窗口所在显示器刷新率）。`--perf-trace` 需 orca-test-bridge 插装包，另列画布 `render_cpu` / `swap_wait` / 帧间隔（诊断，不替代 PresentMon）。需 PresentMon Console + 管理员/Performance Log Users 组；缺失时只出诊断数据并判失败 |
 | 试采全链 | `python scripts/run_trial.py` | 两轮 M2 + 一轮 M7，自动生成 MD 报告 |
 | 桥旁证复核 | `run.bat run --scenario S2 --model <模型> --bridge-check`（`suite` 同样支持） | 需 orca-test-bridge 插桩包；计时口径不变，计时窗口外用桥内部状态复核终点（S2 对象数增加、S3 切片结果有效），旁证不成立判失败；激活桥多一个本机 HTTP 线程，**正式基线勿开** |
 | 基线与判定 | `run.bat baseline --name v1 --run-ids <id,…>`<br>`run.bat compare --baseline data/baselines/v1.json` | 三层基线（v1/approved/candidate）＋黄红线判定 |
@@ -115,7 +115,7 @@ OCR 判定终点时精度为 ±半个轮询周期（默认 0.25s），毫秒级�
 | S4 导出 | 另存对话框点「保存」前一刻 | 文件出现，且 大小>0 + 稳定≥1s + 句柄释放 | 下拉菜单、选择菜单项、对话框输入路径、产物校验 |
 | S5 资源 | —（无耗时指标） | — | —（指标是采样窗口内峰值/稳态） |
 | S7_LS 长稳 | 每轮：层高微调 + Ctrl+R | 每轮「走线类型」出现 | 回准备页、微调动作 |
-| S7_FPS 帧率 | 视口旋转开始 | 旋转结束 + PresentMon 采样完成 | 启动与模型加载 |
+| S7_FPS 帧率 | 第一个注入事件（QPC） | 最后一个注入事件（QPC） | 启动与模型加载；帧数据只取注入窗口内 |
 
 **S4 导出细则（最容易误解的部分）**
 
