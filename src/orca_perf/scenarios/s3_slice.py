@@ -13,6 +13,7 @@ import time
 
 from orca_perf.core.storage import TimingEvent
 from orca_perf.driver import app as dapp
+from orca_perf.driver import bridge
 from orca_perf.scenarios.base import Scenario, ScenarioContext, ScenarioResult
 
 
@@ -35,6 +36,13 @@ class S3Slice(Scenario):
             }
             if ctx.params.get("effective_prep"):
                 metrics["effective_prep"] = ctx.params["effective_prep"]
+            if bridge.enabled():
+                after = bridge.snapshot()     # 计时已结束，桥查询不影响耗时
+                ok, why = bridge.confirm_slice(after)
+                metrics["bridge_check"] = {"ok": ok, "detail": why, "after": after}
+                if not ok:
+                    return ScenarioResult(ok=False, metrics=metrics,
+                                          failure=f"桥旁证不成立，切片终点不可信：{why}")
             return ScenarioResult(
                 ok=True, duration_ms=round(duration_ms, 2),
                 metrics=metrics)

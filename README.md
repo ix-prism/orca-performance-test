@@ -32,10 +32,11 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 | **S7 长稳** | `run.bat run --scenario S7_LS --cycles 30` | 30 轮约 2–3h；3 轮快验 `--cycles 3`；泄漏结论需 n≥10 |
 | **S7 帧率** | `run.bat run --scenario S7_FPS --seconds 15` | 需 PresentMon Console + 管理员/Performance Log Users 组（缺失时原文报错并留 stderr） |
 | 试采全链 | `python scripts/run_trial.py` | 两轮 M2 + 一轮 M7，自动生成 MD 报告 |
+| 桥旁证复核 | `run.bat run --scenario S2 --model <模型> --bridge-check`（`suite` 同样支持） | 需 orca-test-bridge 插桩包；计时口径不变，计时窗口外用桥内部状态复核终点（S2 对象数增加、S3 切片结果有效），旁证不成立判失败；激活桥多一个本机 HTTP 线程，**正式基线勿开** |
 | 基线与判定 | `run.bat baseline --name v1 --run-ids <id,…>`<br>`run.bat compare --baseline data/baselines/v1.json` | 三层基线（v1/approved/candidate）＋黄红线判定 |
 | 单跑报告 | `run.bat report --run-ids <id,…> --out <文件>.html` | 自包含 MD/HTML：汇总、聚合统计、自检、事件、指标；不指定 --out 时打印 JSON 聚合 |
 | 飞书同步 | `run.bat sync --run-ids <id,…>`<br>`run.bat sync --baseline data/baselines/v1.json` | 需本机 lark-cli 登录；运行记录按 run_id、基线按 基线ID+场景+样本+设备 幂等 |
-| 回归自检 | `pytest tests/ -q`（37 项，不启动 Orca）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
+| 回归自检 | `pytest tests/ -q`（不启动 Orca）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
 
 辅助工具：`scripts/gen_samples.py`（样本生成/登记）、`scripts/gen_step_m8.py`（M8 STEP 生成）、`scripts/export_preset.py`（统一 preset 展开入库）、`scripts/probe_selectors.py`（换版本重标 UI）、`scripts/probe_step_import.py`（STEP 导入时序标定）、`scripts/calibrate_ocr.py`（OCR 精度标定）。
 
