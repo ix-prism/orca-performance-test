@@ -175,13 +175,15 @@ class S7Fps(Scenario):
         hz = float(ctx.params.get("hz") or 240)   # 所有操作都须 ≥ 刷新率，否则帧间隔 = 输入间隔
         root = Path(__file__).resolve().parents[3]
         # --model 给的是路径（params["model"]）；params["sample"] 可能只是名字（stem）
+        from orca_perf.core.samples import sample_or_path
         m3 = ctx.params.get("model") or ctx.params.get("sample")
         if m3 and Path(m3).exists():
             sample = Path(m3).resolve()
         else:
-            sample = (root / "cases/models/M3/M3_big.3mf").resolve()
-            if not sample.exists():
-                sample = (root / "cases/models/M2/M2_medium.stl").resolve()
+            try:
+                sample = sample_or_path(m3 or "M3")        # 方案 5.8：M3 加载后旋转
+            except (FileNotFoundError, KeyError):
+                sample = sample_or_path("M2")
         presentmon = _find_presentmon(s.ui.get("selectors", {}))
 
         trace_path = store.dir / "perf_trace.csv"

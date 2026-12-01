@@ -45,8 +45,8 @@ class S7LongStability(Scenario):
         store = ctx.store
         s = ctx.settings
         cycles = int(ctx.params.get("cycles", 30))
-        sample = Path(ctx.params.get("sample", "")) if ctx.params.get("sample") else \
-            (Path(__file__).resolve().parents[3] / "cases/projects/M7_fullplate.3mf").resolve()
+        from orca_perf.core.samples import sample_or_path
+        sample = sample_or_path(ctx.params.get("sample") or "M7")
         settle_s = float(ctx.params.get("settle_s", 3))
         min_slice_ms = float(ctx.params.get("min_slice_ms", 3000))   # 跳过阈值（真实重算需远超）
         timeout_s = int(ctx.params.get("slice_timeout_s", 600))

@@ -1,30 +1,44 @@
 # 样本登记 M1–M9 —— 对应方案 4.1 样本设计矩阵
-# TODO 项随样本库建设录入；登记后参与每轮校验（sha256 + 面数交叉核对）。
+# 模型正本在独立仓库 ix-prism/3mf-test-models（私有，执行机直接 git clone，不走远程中转）。
+# models_root：该仓库在本机的位置（相对本项目根目录或绝对路径）；环境变量 ORCA_PERF_MODELS_ROOT 优先。
+# repo_path 相对 models_root；sha256 与模型仓库 manifest.json 一致，每轮校验防漂移。
+# 真实工程（real/）来自 100 个真实用例全集（目录见模型仓库 catalog/real_cases.json），按矩阵挑代表；
+# 真实集中没有的类别（M5 复杂几何、M8 STEP）用程序化生成样本（generated/，生成器在本仓库 scripts/）。
+models_root: "../3mf-test-models"
+
 samples:
-  M1: {name: 小文件,      spec: "体积<5MB，面数<10万",        formats: [STL, 3MF], path: "cases/models/M1/M1_small.stl", sha256: "8dfb732fd43fdc3547aa776f722c313c9a4325a95dd982da4364056a9898f6b5", faces: 65536}
-  M2: {name: 中等文件,    spec: "5–50MB，10–50万面",          formats: [STL, 3MF], path: "cases/models/M2/M2_medium.stl", sha256: "3f8c5b2b231f1f29115d6ac0cda6fed29ba0805dd5335d32a9702e99f215af4f", faces: 490000}
-  M3: {name: 大文件,      spec: ">100MB 或 100–300万面",      formats: [3MF],      path: "cases/models/M3/M3_big.3mf", sha256: "1c944f73c3a0bfd38079df5f4c1e5e47a71cf50d635add1c4374ea0c58c38d9e", faces: 1000000}
-  M4: {name: 超高面数,    spec: "300万–1000万面",             formats: [OBJ, 3MF], path: "cases/models/M4/M4_highfaces.obj", sha256: null, faces: null}
-  M5: {name: 复杂几何,    spec: "薄壁/晶格多孔/大量悬垂",      formats: [STL],      path: "cases/models/M5/M5_complex.stl", sha256: "152bacdd8f42e9f309bee8bb974a5fd1fea8e90c265dabc16ccf95c5d75805a9", faces: 648}
+  M1: {name: 小文件,      spec: "体积<5MB，面数<10万",          formats: [3MF],  repo_path: "real/GC042.3mf", case_id: GC042, sha256: "ed655943bcce2a5af4b446fd8e7bebdb75f0f559d03c57fd491c8f50d474996d", faces: 96262}
+  M2: {name: 中等文件,    spec: "5–50MB，10–50万面",            formats: [3MF],  repo_path: "real/GC078.3mf", case_id: GC078, sha256: "641d06a0a497dd69a1e454798d787d66475d485fe316999347b67fa2fefcc37c", faces: 314976}
+  M3: {name: 大文件,      spec: ">100MB 或 100–300万面",        formats: [3MF],  repo_path: "real/GC051.3mf", case_id: GC051, sha256: "d13bd33dc4def8a1e2065337d119fa3b9167061a9c3cde9c027c6a4995b9ef61", faces: 2439630}
+  M4: {name: 超高面数,    spec: "300万–1000万面（单盘 70 件）",  formats: [3MF],  repo_path: "real/GC002.3mf", case_id: GC002, sha256: "460d80d9a4e10cabfee73df6356c8eeaa51d2adfe8c8d20a984c7d48f3c2b756", faces: 8074780}
+  M5: {name: 复杂几何,    spec: "薄壁/晶格多孔/大量悬垂（程序化）", formats: [STL], repo_path: "generated/M5_complex.stl", sha256: "152bacdd8f42e9f309bee8bb974a5fd1fea8e90c265dabc16ccf95c5d75805a9", faces: 648}
   M6:
     name: 多盘工程
-    spec: "单个 3MF 含 10 盘（含空盘）"
+    spec: "单个 3MF 19 盘 / 367 件"
     formats: [3MF]
-    path: "cases/projects/M6_multiplate.3mf"
-    sha256: null
+    repo_path: "real/GC071.3mf"
+    case_id: GC071
+    sha256: "2785418e6f5c48eb004d7e3274d126ee4ab6e4e9472d7e2e5f96b45327877a58"
+    faces: 1094144
     main_plate: null          # TODO: 指定主测非空盘盘号（防空盘假快）
-    expected_objects: null    # TODO: 预期可打印对象数（每轮核对）
-  M7: {name: 满盘工程,    spec: "单盘摆满 30+ 小件（铺满全盘）", formats: [3MF],    path: "cases/projects/M7_fullplate.3mf", sha256: "ec83d45ef09a9fbe9420022ad53eeee3c1ae6f6bcf63cf0f3720c3b6109cd23d", faces: 100352}
+    expected_objects: 367
+  M7: {name: 满盘工程,    spec: "单盘 34 件",                   formats: [3MF],  repo_path: "real/GC067.3mf", case_id: GC067, sha256: "c9d3047057e2feeebe3e0b09f4eba377d3cb879648243b19511a6787945acb46", faces: 1156018}
   M8:
     name: STEP 源文件
-    spec: "中等复杂度 B-rep 装配"
+    spec: "中等复杂度 B-rep 装配（程序化，11 实体）"
     formats: [STEP]
-    path: "cases/models/M8/M8_assembly.step"
-    sha256: "224cd41f222ca8592acbfad63a54def5a369552f25716c18cd5ccb715328dda0"
+    repo_path: "generated/M8_assembly.step"
+    sha256: "2a32361136d5de3710e6362a95c08f2d8e2ce206ca53543977e048ca5007b4c3"
     # Orca 导入偏差（app_config linear_defletion/angle_defletion 默认值）；
     # 导入时会弹 "Step file import parameters" 对话框，框架自动确认并记 metrics
     tessellation_deviation: {linear_mm: 0.003, angle_rad: 0.5, split_compound: false}
-  M9: {name: 大 G-code,   spec: ">100MB 切片产物",             formats: [gcode],    path: "cases/models/M9/M9_large.gcode", sha256: null, faces: null}
+  M9: {name: 大 G-code,   spec: ">100MB 切片产物（由切片派生，不入库）", formats: [gcode], path: "cases/models/M9/M9_large.gcode", sha256: null, faces: null}
+  MB: {name: 机型迁移工程, spec: "Bambu Lab P1S 工程，打开时迁移到 U1", formats: [3MF], repo_path: "real/GC004.3mf", case_id: GC004, sha256: "44a99f895a030c4b51e904648ee6de70e7c101a8d3af700414952d0df25d7996", faces: 2154360}
+  # 程序化对照样本（几何确定、无工程配置；不替代上面的真实样本）
+  M1_gen: {name: 程序化小文件, formats: [STL], repo_path: "generated/M1_small.stl", sha256: "8dfb732fd43fdc3547aa776f722c313c9a4325a95dd982da4364056a9898f6b5", faces: 65536}
+  M2_gen: {name: 程序化中等文件, formats: [STL], repo_path: "generated/M2_medium.stl", sha256: "3f8c5b2b231f1f29115d6ac0cda6fed29ba0805dd5335d32a9702e99f215af4f", faces: 490000}
+  M3_gen: {name: 程序化大文件, formats: [3MF], repo_path: "generated/M3_big.3mf", sha256: "74430065bff0d3252ad99de16f6bd96325d6348d97e262feb7616ac5f0c0ec36", faces: 1000000}
+  M7_gen: {name: 程序化满盘, formats: [3MF], repo_path: "generated/M7_fullplate.3mf", sha256: "b3fdf29002eea4b7ea55988b3033eec6ef05fcd76e96d38ceeca187ea274d68b", faces: 100352}
 
 # 切片配置入库（4.2）：统一 preset 导出的 JSON，参与哈希校验防参数漂移
 preset:

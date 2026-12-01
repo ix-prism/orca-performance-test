@@ -100,7 +100,11 @@ def main() -> int:
     finally:
         gmsh.finalize()
 
-    sha = hashlib.sha256(OUT.read_bytes()).hexdigest()
+    # STEP 头 FILE_NAME 带生成时刻：固定为常量，保证重跑 sha256 一致（样本可复现）
+    raw = OUT.read_bytes()
+    raw = re.sub(rb"(FILE_NAME\('[^']*',')\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(')", rb"\g<1>2026-01-01T00:00:00\g<2>", raw, count=1)
+    OUT.write_bytes(raw)
+    sha = hashlib.sha256(raw).hexdigest()
     size_mb = OUT.stat().st_size / 1024 / 1024
     print(f"out: {OUT}")
     print(f"solids: {len(solids)}  size: {size_mb:.2f}MB  sha256: {sha}")

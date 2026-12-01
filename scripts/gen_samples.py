@@ -8,7 +8,12 @@ M9 由切片产物派生（--derive-m9 调 driver 流程，需 GUI）。
   python scripts/gen_samples.py                 # 生成 M1 M2 M3 M5 M6 M7
   python scripts/gen_samples.py --with-m4       # 追加 M4（百万级，耗时/占盘）
   python scripts/gen_samples.py --only M2 M7    # 选择性生成
-  python scripts/gen_samples.py --no-register   # 只生成文件，不回填登记表
+  python scripts/gen_samples.py --no-register   # 只生成文件，不回填登记表（默认行为）
+  python scripts/gen_samples.py --register      # 回填 config/samples.yaml（旧 cases/ 布局用）
+
+注意：登记表现指向模型仓库 ix-prism/3mf-test-models（M1–M4/M6/M7 是真实工程），本脚本生成的是
+程序化对照样本；更新模型仓库：把 cases/ 下产物复制到该仓库 generated/，运行其 tools/build_manifest.py，
+再把新 sha256 同步到 samples.yaml 的 *_gen / M5 条目。
 
 产物：cases/ 只读库 + 自动回填 config/samples.yaml（path/sha256/faces）。
 所有几何参数固定在本文件，重跑结果确定（可复现）。
@@ -188,10 +193,17 @@ def write_3mf(path: Path, objects: list[tuple[list[Tri], tuple[float, float, flo
         'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">'
         f"<resources>{''.join(mesh_xml)}</resources>"
         f"<build>{items}</build></model>")
+    # 固定 zip 条目时间戳与属性：writestr(name) 会写入当前时间，导致每次生成的 sha256 不同
+    def _entry(name: str) -> zipfile.ZipInfo:
+        zi = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        zi.external_attr = 0o644 << 16
+        return zi
+
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", _CTYPES)
-        z.writestr("_rels/.rels", _RELS)
-        z.writestr("3D/3dmodel.model", model)
+        z.writestr(_entry("[Content_Types].xml"), _CTYPES)
+        z.writestr(_entry("_rels/.rels"), _RELS)
+        z.writestr(_entry("3D/3dmodel.model"), model)
 
 
 # 3MF 的 build item transform：先把网格平移到目标位置（简化：直接顶点级平移由写前变换完成）
@@ -380,7 +392,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*", default=None)
     ap.add_argument("--with-m4", action="store_true")
-    ap.add_argument("--no-register", action="store_true")
+    ap.add_argument("--no-register", action="store_true", help="（默认）不回填登记表")
+    ap.add_argument("--register", action="store_true", help="回填登记表（会覆盖 M1–M7 条目，模型仓库布局下勿用）")
     args = ap.parse_args(argv)
 
     tasks = {
@@ -412,7 +425,7 @@ def main(argv=None) -> int:
             else:
                 print(f"  {p.relative_to(PROJECT_ROOT)}（说明/组件，不登记）")
 
-    if entries and not args.no_register:
+    if entries and args.register and not args.no_register:
         update_registry(entries)
         print(f"\n已回填登记表 config/samples.yaml：{sorted(entries)}")
     if not entries:

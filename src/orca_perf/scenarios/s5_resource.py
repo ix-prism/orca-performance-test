@@ -22,14 +22,16 @@ from orca_perf.monitor import stress
 from orca_perf.scenarios.base import Scenario, ScenarioContext, ScenarioResult
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-DEFAULT_M2 = PROJECT_ROOT / "cases/models/M2/M2_medium.stl"
-DEFAULT_M7 = PROJECT_ROOT / "cases/projects/M7_fullplate.3mf"
-DEFAULT_CUBE = PROJECT_ROOT / "cases/models/M1/M1_cube_wirecheck.stl"
+# 默认样本按登记表 ID 解析（模型仓库 ix-prism/3mf-test-models）
+DEFAULT_M2 = "M2"
+DEFAULT_M7 = "M7"
+DEFAULT_CUBE = "M1"          # 多开 / 梯度快验用轻样本
 
 
-def _sample_path(ctx: ScenarioContext, default: Path) -> Path:
+def _sample_path(ctx: ScenarioContext, default: str) -> Path:
+    from orca_perf.core.samples import sample_or_path
     p = ctx.params.get("model") or ctx.params.get("sample")
-    return Path(p).resolve() if p else default
+    return sample_or_path(p or default)
 
 
 class S5Idle(Scenario):

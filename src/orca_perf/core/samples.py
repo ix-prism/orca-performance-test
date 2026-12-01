@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -38,20 +39,37 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def models_root() -> Path:
+    """模型仓库（ix-prism/3mf-test-models）本机位置：ORCA_PERF_MODELS_ROOT > samples.yaml models_root。"""
+    raw = os.environ.get("ORCA_PERF_MODELS_ROOT") or get_samples().get("models_root") or "../3mf-test-models"
+    p = Path(os.path.expandvars(raw))
+    return (p if p.is_absolute() else PROJECT_ROOT / p).resolve()
+
+
 def resolve_sample(sample_id: str) -> SampleEntry:
     """按登记表解析样本：路径存在性即时校验（sha256 校验见 verify_library）。"""
     reg = get_samples()["samples"]
     if sample_id not in reg:
         raise KeyError(f"样本 {sample_id} 未登记（config/samples.yaml）")
     entry = dict(reg[sample_id])
+    repo_path = entry.pop("repo_path", None)
     raw_path = entry.pop("path", None)
-    path = Path(raw_path) if raw_path else None
-    if path is not None and not path.is_absolute():
-        path = PROJECT_ROOT / path
-    if path is not None and not path.exists():
-        raise FileNotFoundError(
-            f"样本 {sample_id} 登记路径不存在: {path}（放入 cases/ 并更新登记表）"
-        )
+    if repo_path:
+        path = models_root() / repo_path
+        if not path.exists():
+            raise FileNotFoundError(
+                f"样本 {sample_id} 不在模型仓库: {path}（git clone git@github.com:ix-prism/3mf-test-models.git "
+                f"到 {models_root()}，或设 ORCA_PERF_MODELS_ROOT；含 LFS 文件需 git lfs pull）")
+        if path.stat().st_size < 1024 and path.read_bytes().startswith(b"version https://git-lfs"):
+            raise FileNotFoundError(f"样本 {sample_id} 是未拉取的 LFS 指针: {path}（在模型仓库执行 git lfs pull）")
+    else:
+        path = Path(raw_path) if raw_path else None
+        if path is not None and not path.is_absolute():
+            path = PROJECT_ROOT / path
+        if path is not None and not path.exists():
+            raise FileNotFoundError(
+                f"样本 {sample_id} 登记路径不存在: {path}（放入 cases/ 并更新登记表）"
+            )
     return SampleEntry(
         sample_id=sample_id,
         name=entry.get("name", ""),
@@ -60,6 +78,17 @@ def resolve_sample(sample_id: str) -> SampleEntry:
         faces=entry.get("faces"),
         extra=entry,
     )
+
+
+def sample_or_path(value: str | Path) -> Path:
+    """登记表样本 ID（如 M2 / M7）→ 模型仓库里的文件；否则按文件路径处理。"""
+    v = str(value)
+    if v in (get_samples().get("samples") or {}):
+        e = resolve_sample(v)
+        if e.path is None:
+            raise FileNotFoundError(f"样本 {v} 未入库")
+        return e.path
+    return Path(v).resolve()
 
 
 def verify_library() -> list[dict]:

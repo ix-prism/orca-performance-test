@@ -14,6 +14,19 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 
 ---
 
+## 测试模型（独立仓库）
+
+模型正本在私有仓库 [ix-prism/3mf-test-models](https://github.com/ix-prism/3mf-test-models)，与本仓库**同级目录**克隆：
+
+```bash
+git clone git@github.com:ix-prism/3mf-test-models.git ../3mf-test-models   # 需要 git-lfs（M4 走 LFS）
+python ../3mf-test-models/tools/verify.py                                  # 全部 OK
+run.bat samples --verify                                                   # 登记表 sha256 与模型一致
+```
+
+`config/samples.yaml` 的 `models_root` 指向该仓库（环境变量 `ORCA_PERF_MODELS_ROOT` 可覆盖）。
+M1–M4 / M6 / M7 / MB 是真实 3MF 工程（来自 100 个真实用例全集的代表），M5 / M8（STEP）与 `*_gen` 是程序化样本。
+
 ## 场景与命令总览
 
 `run.bat` = `PYTHONPATH=src python -m orca_perf.cli`。冒烟调试时加 `--min-free-gb 3.0`
