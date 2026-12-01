@@ -30,6 +30,8 @@ REQUIRED_CONF: dict = {
         "version": "01.10.01.50",
         "privacy_policy_isagree": False,
         "privacy_version": "00.00.00.00",
+        # 规范：启动锚点 "main frame firstly shown" / "finished post_init" 是 info 级日志
+        "log_severity_level": "info",
     },
     "firstguide": {"finish": True},
     "header": "Snapmaker Orca 2.4.2",

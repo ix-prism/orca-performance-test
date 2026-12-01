@@ -15,6 +15,7 @@ from orca_perf.core.storage import TimingEvent
 from orca_perf.driver import app as dapp
 from orca_perf.driver import signals
 from orca_perf.parser import gcode_check
+from orca_perf.monitor.sampler import sampling_window
 from orca_perf.scenarios.base import Scenario, ScenarioContext, ScenarioResult
 
 
@@ -30,31 +31,32 @@ class S4Export(Scenario):
         out_dir.mkdir(parents=True, exist_ok=True)
         # 标准导出通道为纯 G-code 文件（*.gcode）；Ctrl+G 通道的 .gcode.3mf 封装不使用
         unique_path = out_dir / f"{sample}_{time.strftime('%H%M%S')}_{store.run_id[-6:]}.gcode"
-        try:
-            r = dapp.trigger_export(pid, unique_path, timeout_s=fe.timeout_s)
-            store.append_event(TimingEvent("start", r["t_start"], time.time(),
-                                           detail=f"export_dropdown out={unique_path.name}"))
-            t_end = signals.wait_file_write_complete(unique_path, timeout_s=fe.timeout_s)
-            store.append_event(TimingEvent("end", t_end, time.time(),
-                                           detail="unique_path_write_complete"))
-            duration_ms = (t_end - r["t_start"]) * 1000
+        with sampling_window(ctx, pid, settle_s=0.0):  # 1Hz 采样；退出时（计时已结束）汇总
+            try:
+                r = dapp.trigger_export(pid, unique_path, timeout_s=fe.timeout_s)
+                store.append_event(TimingEvent("start", r["t_start"], time.time(),
+                                               detail=f"export_dropdown out={unique_path.name}"))
+                t_end = signals.wait_file_write_complete(unique_path, timeout_s=fe.timeout_s)
+                store.append_event(TimingEvent("end", t_end, time.time(),
+                                               detail="unique_path_write_complete"))
+                duration_ms = (t_end - r["t_start"]) * 1000
 
-            # 成功证据（计时窗口外）：产物可解析且含目标盘有效刀路
-            chk = gcode_check.check(unique_path)
-            metrics = {
-                "process_preset": (ctx.params.get("prep") or {}).get("process") or "",
-                "out_path": str(unique_path),
-                "size_mb": chk.size_mb,
-                "motion_segments": chk.motion_segments,
-                "has_end_mark": chk.has_end_mark,
-            }
-            if ctx.params.get("effective_prep"):
-                metrics["effective_prep"] = ctx.params["effective_prep"]
-            if not chk.ok:
-                return ScenarioResult(ok=False,
-                                      failure=f"产物校验未过: {chk.reason}",
+                # 成功证据（计时窗口外）：产物可解析且含目标盘有效刀路
+                chk = gcode_check.check(unique_path)
+                metrics = {
+                    "process_preset": (ctx.params.get("prep") or {}).get("process") or "",
+                    "out_path": str(unique_path),
+                    "size_mb": chk.size_mb,
+                    "motion_segments": chk.motion_segments,
+                    "has_end_mark": chk.has_end_mark,
+                }
+                if ctx.params.get("effective_prep"):
+                    metrics["effective_prep"] = ctx.params["effective_prep"]
+                if not chk.ok:
+                    return ScenarioResult(ok=False,
+                                          failure=f"产物校验未过: {chk.reason}",
+                                          metrics=metrics)
+                return ScenarioResult(ok=True, duration_ms=round(duration_ms, 2),
                                       metrics=metrics)
-            return ScenarioResult(ok=True, duration_ms=round(duration_ms, 2),
-                                  metrics=metrics)
-        except Exception as e:
-            return ScenarioResult(ok=False, failure=str(e))
+            except Exception as e:
+                return ScenarioResult(ok=False, failure=str(e))

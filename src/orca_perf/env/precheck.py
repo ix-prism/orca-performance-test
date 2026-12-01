@@ -46,10 +46,24 @@ def _check_interactive_session() -> PrecheckItem:
     """
     try:
         import ctypes
+        from orca_perf.driver.input_drive import input_desktop_name
+        # X99 实测：锁屏时前台窗口是 LockApp（"Windows 默认锁屏界面"）、截屏也成功——
+        # 只看前台窗口/截屏会放行；必须看输入桌面是不是 Default。
+        desk = input_desktop_name()
+        if desk is None or desk.lower() != "default":
+            return PrecheckItem("桌面会话", False,
+                                f"输入桌面为 {desk or '不可访问'}（锁屏/UAC 安全桌面），先解锁到桌面")
         fg = ctypes.windll.user32.GetForegroundWindow()
         if fg == 0:
             return PrecheckItem("桌面会话", False,
                                 "无前台窗口（锁屏或远程会话断开），GUI 自动化不可用")
+        pid = ctypes.c_ulong()
+        ctypes.windll.user32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
+        try:
+            if psutil.Process(pid.value).name().lower() == "lockapp.exe":
+                return PrecheckItem("桌面会话", False, "前台是锁屏界面（LockApp.exe），先解锁")
+        except psutil.Error:
+            pass
         import mss
         with mss.mss() as sct:
             sct.grab(sct.monitors[1])
@@ -107,6 +121,21 @@ def _check_orca_leftover(process_names: list[str],
     return PrecheckItem("Orca 残留进程", not found, ", ".join(found) or "无")
 
 
+HIGH_PERF_GUIDS = {"8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c",   # 高性能
+                   "e9a42b02-d5df-448d-aa00-03f14749eb61"}   # 卓越性能
+
+
+def _check_power_plan() -> PrecheckItem:
+    """方案 3.2：插电 + 高性能模式。不阻断（记录在案），正式基线前应切到高性能。"""
+    try:
+        from orca_perf.env.fingerprint import collect_environment
+        plan = collect_environment().get("power_plan", "")
+    except Exception:
+        plan = ""
+    ok = any(g in plan.lower() for g in HIGH_PERF_GUIDS)
+    return PrecheckItem("电源计划", ok, plan or "未知", blocking=False)
+
+
 def _check_presentmon() -> PrecheckItem:
     """S7 帧率/视图操作的规范指标依赖 PresentMon；缺失只提示（其余场景不受影响）。
 
@@ -142,6 +171,7 @@ def run(process_names: list[str], workdir: str = ".",
             _check_privilege(),
             _check_orca_leftover(process_names, allow_pids),
             PrecheckItem("后台进程数", True, f"{len(psutil.pids())} 个（记录在案，供漂移对比）"),
+            _check_power_plan(),
             _check_presentmon(),
         ]
     )

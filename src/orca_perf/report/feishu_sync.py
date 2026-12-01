@@ -236,8 +236,17 @@ def _baseline_rows(baseline: dict) -> list[dict]:
                 m = json.loads(mp.read_text(encoding="utf-8"))
                 device = m.get("device_id") or m.get("hostname") or ""
                 operator = m.get("operator") or ""
+        if baseline.get("device_id"):
+            device = baseline["device_id"]
+        ov = baseline.get("orca_version") or {}
+        ident = ""
+        if baseline.get("schema") == 2:
+            # 方案 7.1 字段：环境指纹 ID、被测版本与渠道、评审人（基线表无对应列时并入备注）
+            ident = (f"[{tier}] 版本 {ov.get('version')} build {baseline.get('build_id')} "
+                     f"渠道 {ov.get('channel') or '—'}/{ov.get('install_method') or '—'}；"
+                     f"指纹 {baseline.get('fingerprint_id')}；评审 {baseline.get('reviewer') or '—'}。")
         row = {
-            "基线ID": f"{tier}/{scen}/{sample}",
+            "基线ID": f"{baseline.get('baseline_id') or tier}/{scen}/{sample}",
             "场景": scen,
             "样本": sample,
             "设备": device,
@@ -247,7 +256,7 @@ def _baseline_rows(baseline: dict) -> list[dict]:
             "CV%": g.get("cv_pct"),
             "原始数据链接": ", ".join((g.get("run_ids") or [])[:20]),
             "执行人": operator,
-            "备注": (baseline.get("note") or "")[:1500],
+            "备注": (ident + (baseline.get("note") or ""))[:1500],
         }
         if dt:
             row["执行日期"] = dt

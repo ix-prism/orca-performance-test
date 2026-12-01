@@ -47,3 +47,17 @@ devices:
     disk: "UMIS RPJYJ1T24RLS1QWY"
     os: "Windows 11 (build 26200)"
     notes: 本机调试与验证环境（含 GameViewer / Oray 虚拟显示驱动）
+  - id: x99
+    role: remote_reference     # 远程执行机（独显），不在方案 3.1 主力机清单内；数据单列，不进主基线
+    hostname: DESKTOP-C6EFG94
+    cpu: "Intel Xeon E5-2686 v4"
+    gpu: "NVIDIA GeForce RTX 2080 Ti"
+    ram_gb: 64
+    memory:
+      speed_mt_s: 1866          # 实测运行值（ConfiguredClockSpeed，2026-12-01）
+    disk: "Fanxiang S500Pro 2TB"
+    os: "Windows 11 (build 26200)"
+    notes: >-
+      显示器 ASM135HDR（2256x1504 60Hz，NVIDIA 驱动）+ GameViewer 虚拟显示适配器（远程查看）。
+      PresentMon 在此机追不到 Orca 的 OpenGL present（输出 0 行），S7 帧时间用 ETW Present 帧源
+      （--frame-source auto 自动回退）；须保持解锁到桌面，计划任务用 'cmd /c start /min' 启动。

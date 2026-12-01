@@ -1,9 +1,10 @@
-psutil>=5.9
-pywinauto>=0.6.8
-mss>=9.0
-winocr>=0.0.15
-PyYAML>=6.0
-pytest>=7.0
-# 样本生成：M8 STEP（OpenCASCADE 内核，仅 scripts/gen_step_m8.py 需要）
-gmsh>=4.15
-# 飞书同步走本机 lark-cli（Node），无需 lark-oapi；见 config/feishu.yaml
+# 运行依赖：精确锁版本（基线须可复现：脚本 commit + 依赖版本 + 夹具 sha256 一起入档）。
+# 升级任一依赖 = 新一轮对照，不与旧基线直接比较。
+psutil==7.2.2
+pywinauto==0.6.9
+comtypes==1.5.0
+pywin32==312
+mss==10.2.0
+winocr==0.0.15      # 仅 OCR 兜底（计划逐步由日志锚点 / bridge 取代）
+PyYAML==6.0.3
+pytest==9.2.0

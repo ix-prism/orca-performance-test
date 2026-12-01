@@ -54,5 +54,6 @@ class FourElements:
     timeout_s: int
 
 
-# 内存采样口径说明（5.1）：psutil 在 Windows 上 rss 即工作集（WorkingSetSize），vms 为提交大小。
-MEM_METRIC_NOTE = "rss=working_set, vms=commit (Windows)"
+# 内存采样口径（规范：内存项用进程 Private Bytes）：psutil 在 Windows 上 memory_info().private =
+# PrivateUsage（= Private Bytes，与 vms/pagefile 同值）；rss 是工作集，仅备查。
+MEM_METRIC_NOTE = "private=Private Bytes (primary), rss=working_set (reference)"

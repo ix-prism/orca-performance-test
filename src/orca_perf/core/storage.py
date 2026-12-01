@@ -40,6 +40,7 @@ class RunMeta:
     fingerprint_drift: list = field(default_factory=list)
     cold_prep: dict | None = None
     datadir: dict | None = None       # 黄金副本 / 用户目录（可复现性留档）
+    environment: dict | None = None   # 受控环境项：显示分辨率/缩放/刷新率、电源计划（不进指纹 ID）
 
 
 @dataclass

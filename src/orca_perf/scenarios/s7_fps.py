@@ -22,6 +22,7 @@ from pathlib import Path
 
 from orca_perf.core.storage import TimingEvent
 from orca_perf.driver import app as dapp
+from orca_perf.env.etw_present import EtwPresentCapture
 from orca_perf.scenarios.base import Scenario, ScenarioContext, ScenarioResult
 
 
@@ -128,6 +129,29 @@ def _presentmon_error(code: int | None, err_path: Path) -> str:
     return f"PresentMon 退出码 {code}：{msg or '无 stderr'}{hint}"
 
 
+MIN_FRAMES = 10
+
+
+def _choose_frames(metrics: dict, source: str) -> tuple[str | None, str]:
+    """选规范帧源。auto：PresentMon 有帧用 PresentMon；PresentMon 缺失或未归因到本进程时用 ETW Present。
+
+    两者同义（应用提交间隔），但基线只能同源比较——所选来源写进 metrics.frames.frame_source。"""
+    pm = (metrics.get("presentmon") or {}).get("frames") or 0
+    ew = (metrics.get("etw_present") or {}).get("frames") or 0
+    if source in ("auto", "presentmon") and pm >= MIN_FRAMES:
+        return "presentmon", ""
+    if source == "presentmon":
+        return None, (f"PresentMon 窗口内仅 {pm} 帧：未归因到被测进程（X99 类显示路径：present 追不到上屏被丢弃）。"
+                      "改用 --frame-source etw 或 auto")
+    if ew >= MIN_FRAMES:
+        why = ("未安装 PresentMon" if "presentmon" not in metrics
+               else f"PresentMon 窗口内仅 {pm} 帧（present 未归因到本进程）")
+        return "etw_present", ("" if source == "etw" else f"{why}，改用 ETW Present 间隔")
+    err = (metrics.get("etw_present") or {}).get("error", "")
+    return None, (f"无可用帧源：PresentMon {pm} 帧、ETW Present {ew} 帧{('；' + err) if err else ''}。"
+                  "检查采样权限（管理员 / Performance Log Users）与画布是否真的在出帧")
+
+
 class S7Fps(Scenario):
     """视图操作帧时间：定速真实输入（SendInput）+ PresentMon（规范指标）+ 可选画布 trace（诊断）。
 
@@ -177,10 +201,16 @@ class S7Fps(Scenario):
         pid = lr.pid
         csv_path = store.dir / "presentmon.csv"
         err_path = csv_path.with_suffix(".stderr.txt")
+        source = str(ctx.params.get("frame_source") or "auto")
+        if source not in ("auto", "presentmon", "etw"):
+            return ScenarioResult(ok=False, failure=f"未知 frame_source={source}（auto/presentmon/etw）")
+        if source == "presentmon" and presentmon is None:
+            return ScenarioResult(ok=False, failure="frame_source=presentmon 但未找到 PresentMon（run.bat setup-tools）")
         metrics: dict = {"op": op, "sample": sample.name, "presentmon_exe": presentmon or ""}
         failure = ""
         drv = None
         p = None
+        etw: EtwPresentCapture | None = None
         try:
             dapp.load_model(pid, sample, via="import")
             time.sleep(1.5)                          # 场景稳定后再操作
@@ -190,7 +220,17 @@ class S7Fps(Scenario):
             cx, cy = (r.left + r.right) // 2, (r.top + r.bottom) // 2
             refresh = drive.refresh_rate_for_window(int(main.handle))
             metrics["refresh_hz"] = refresh
-            if presentmon is not None:
+            points = (drive.rotate_points(cx, cy) if op == "rotate"
+                      else [(cx - 220, cy), (cx, cy), (cx + 220, cy)] if op == "pan" else [(cx, cy)])
+            blocked = drive.check_input_target(pid, points)
+            if blocked:
+                raise RuntimeError(blocked)
+            if source in ("auto", "etw"):
+                etw = EtwPresentCapture(store.dir / "present.etl")
+                if not etw.start():
+                    metrics["etw_present"] = {"error": etw.error}
+                    etw = None
+            if presentmon is not None and source in ("auto", "presentmon"):
                 p, err_path = _run_presentmon(presentmon, csv_path, seconds + 2, pid=pid)
                 if p.poll() is not None:
                     raise RuntimeError(_presentmon_error(p.returncode, err_path))
@@ -210,6 +250,11 @@ class S7Fps(Scenario):
             if refresh and hz < refresh and not failure:
                 failure = (f"注入频率 {hz:g}Hz 低于刷新率 {refresh}Hz：按需渲染下帧间隔就是输入间隔，"
                            "超预算占比无意义，本轮作废（提高 --param hz）")
+            if etw is not None:
+                etw.stop()
+                ivs = etw.window_intervals(pid, drv.qpc_start, drv.qpc_end)
+                metrics["etw_present"] = {"source": "DxgKrnl Present_Info 间隔（≡MsBetweenPresents）",
+                                          **fstats.frame_stats(ivs, refresh), "etl": str(etw.etl)}
             if p is not None:
                 try:
                     p.wait(timeout=seconds + 30)
@@ -218,16 +263,25 @@ class S7Fps(Scenario):
                         p.terminate()
                 if p.returncode not in (0, None):
                     raise RuntimeError(_presentmon_error(p.returncode, err_path))
-                vals, how = fstats.presentmon_window_intervals(csv_path, drv.qpc_start, drv.qpc_end, drv.qpc_freq)
+                if csv_path.exists():
+                    vals, how = fstats.presentmon_window_intervals(csv_path, drv.qpc_start, drv.qpc_end, drv.qpc_freq)
+                else:   # 退出码 0 但无 CSV：会话正常、却没有任何归因到本进程的 present
+                    vals, how = [], "no_csv"
                 metrics["presentmon"] = {"source": "MsBetweenPresents", "window": how,
                                          **fstats.frame_stats(vals, refresh), "csv": str(csv_path)}
+            chosen, note = _choose_frames(metrics, source)
+            if chosen is None:
+                failure = failure or note
             else:
-                failure = failure or ("未找到 PresentMon：规范帧时间指标缺失，本轮仅诊断数据、不入基线。"
-                                      "安装：winget install --id Intel.PresentMon.Console（采样需管理员或 "
-                                      "Performance Log Users 组）")
+                metrics["frames"] = {"frame_source": chosen, **{k: v for k, v in metrics[chosen].items()
+                                                                if k not in ("csv", "etl")}}
+                if note:
+                    metrics["frames"]["note"] = note
         except Exception as e:
             failure = str(e)
         finally:
+            if etw is not None:
+                etw.stop()
             try:
                 dapp.quit_orca(pid, graceful_s=30)      # 优雅退出会把 trace 尾部刷盘
             except Exception:

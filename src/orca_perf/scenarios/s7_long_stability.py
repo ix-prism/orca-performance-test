@@ -2,7 +2,7 @@
 
 流程：启动并导入一次样本（默认 M7 满盘），随后循环 N 次：
   参数微调（层高 0.2↔0.205，强制 dirty）→ Ctrl+R 切片 → 走线统计面板出现（终点）
-  → 静置固定时长 → 同点采样工作集 → 记录耗时/内存。
+  → 静置固定时长 → 同点采样 Private Bytes（工作集另列）→ 记录耗时/内存。
 每轮校验"确实重算"：耗时必须显著大于跳过阈值（跳盘路径为秒内完成）。
 结束输出：逐轮耗时/内存序列、线性趋势斜率、"泄漏疑似"判定。
 
@@ -20,19 +20,22 @@ from orca_perf.driver import app as dapp
 from orca_perf.scenarios.base import Scenario, ScenarioContext, ScenarioResult
 
 
-def _ws_mb(pid: int) -> float:
-    """主进程+子进程工作集（MB）。"""
+def _mem_mb(pid: int) -> tuple[float, float]:
+    """主进程+子进程 (Private Bytes, 工作集)，MB。泄漏判定用 Private Bytes。"""
     try:
-        p = psutil.Process(pid)
-        total = p.memory_info().rss
-        for c in p.children(recursive=True):
-            try:
-                total += c.memory_info().rss
-            except psutil.NoSuchProcess:
-                pass
-        return round(total / 1024 / 1024, 1)
+        procs = [psutil.Process(pid)]
+        procs += procs[0].children(recursive=True)
     except psutil.NoSuchProcess:
-        return 0.0
+        return 0.0, 0.0
+    priv = ws = 0
+    for p in procs:
+        try:
+            mi = p.memory_info()
+            priv += getattr(mi, "private", mi.vms)
+            ws += mi.rss
+        except psutil.NoSuchProcess:
+            pass
+    return round(priv / 1024 / 1024, 1), round(ws / 1024 / 1024, 1)
 
 
 class S7LongStability(Scenario):
@@ -53,7 +56,8 @@ class S7LongStability(Scenario):
         store.append_event(TimingEvent("start", time.perf_counter(), time.time(),
                                        detail=f"long_stability cycles={cycles}"))
         durations: list[float] = []
-        ws_series: list[float] = []
+        ws_series: list[float] = []        # 工作集（备查）
+        priv_series: list[float] = []      # Private Bytes（判定口径）
         nudge_log: list[str] = []
         try:
             # 预置：导入一次 + 首轮切片（首轮无需微调，fresh state 即 dirty）
@@ -71,8 +75,9 @@ class S7LongStability(Scenario):
                 dapp.wait_slice_done(timeout_s=timeout_s, pid=pid)
                 dur = (time.perf_counter() - t0) * 1000
                 time.sleep(settle_s)                    # 固定时点静置
-                ws = _ws_mb(pid)
+                priv, ws = _mem_mb(pid)
                 durations.append(round(dur, 1))
+                priv_series.append(priv)
                 ws_series.append(ws)
                 if dur < min_slice_ms:
                     # 跳盘嫌疑：该轮数据作废并终止（继续跑将持续污染趋势）
@@ -82,10 +87,10 @@ class S7LongStability(Scenario):
                         ok=False,
                         failure=(f"第 {i+1} 轮切片仅 {dur:.0f}ms（<{min_slice_ms}ms），疑似跳过已切盘——"
                                  f"参数微调未生效或工程未变脏，数据作废"),
-                        metrics={"durations_ms": durations, "ws_mb": ws_series,
-                                 "nudges": nudge_log})
+                        metrics={"durations_ms": durations, "private_mb": priv_series,
+                                 "ws_mb": ws_series, "nudges": nudge_log})
             # 趋势：最小二乘斜率（内存 MB/cycle、耗时 ms/cycle）
-            n = len(ws_series)
+            n = len(priv_series)
             xs = list(range(n))
             def slope(ys):
                 mx = sum(xs) / n
@@ -93,10 +98,10 @@ class S7LongStability(Scenario):
                 num = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
                 den = sum((x - mx) ** 2 for x in xs) or 1
                 return num / den
-            mem_slope = slope(ws_series)
+            mem_slope = slope(priv_series)
             dur_slope = slope(durations)
-            first3 = ws_series[:3] and sum(ws_series[:3]) / min(3, n)
-            last3 = sum(ws_series[-3:]) / min(3, n)
+            first3 = priv_series[:3] and sum(priv_series[:3]) / min(3, n)
+            last3 = sum(priv_series[-3:]) / min(3, n)
             mem_delta = round(last3 - first3, 1)
             # 泄漏结论需最小样本量（方案 30 轮）；快验模式（n<10）只出序列不做判定
             if n >= 10:
@@ -113,7 +118,9 @@ class S7LongStability(Scenario):
                 metrics={
                     "cycles": n,
                     "durations_ms": durations,
+                    "private_mb": priv_series,
                     "ws_mb": ws_series,
+                    "mem_metric": "private_bytes",
                     "nudges": nudge_log,
                     "mem_delta_mb(first3→last3)": mem_delta,
                     "mem_slope_mb_per_cycle": round(mem_slope, 3),
@@ -125,7 +132,8 @@ class S7LongStability(Scenario):
                 })
         except Exception as e:
             return ScenarioResult(ok=False, failure=str(e),
-                                  metrics={"durations_ms": durations, "ws_mb": ws_series})
+                                  metrics={"durations_ms": durations, "private_mb": priv_series,
+                                           "ws_mb": ws_series})
         finally:
             try:
                 dapp.quit_orca(pid, graceful_s=30)

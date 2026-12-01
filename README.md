@@ -36,7 +36,10 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 | **S7 帧率 / 视图操作** | `run.bat run --scenario S7_FPS --seconds 15 --param op=rotate`（`op=pan` / `op=zoom`）<br>插装包诊断：加 `--perf-trace` | SendInput 定速注入（默认 240Hz；低于显示刷新率或达成率 <90% 本轮作废——按需渲染下帧间隔会等于输入间隔）；PresentMon 以 `--qpc_time` 采样并按注入窗口截取 → `p95_ms` + `over_budget_pct`（预算 = 1000/窗口所在显示器刷新率）。`--perf-trace` 需 orca-test-bridge 插装包，另列画布 `render_cpu` / `swap_wait` / 帧间隔（诊断，不替代 PresentMon）。需 PresentMon Console + 管理员/Performance Log Users 组；缺失时只出诊断数据并判失败 |
 | 试采全链 | `python scripts/run_trial.py` | 两轮 M2 + 一轮 M7，自动生成 MD 报告 |
 | 桥旁证复核 | `run.bat run --scenario S2 --model <模型> --bridge-check`（`suite` 同样支持） | 需 orca-test-bridge 插桩包；计时口径不变，计时窗口外用桥内部状态复核终点（S2 对象数增加、S3 切片结果有效），旁证不成立判失败；激活桥多一个本机 HTTP 线程，**正式基线勿开** |
-| 基线与判定 | `run.bat baseline --name v1 --run-ids <id,…>`<br>`run.bat compare --baseline data/baselines/v1.json` | 三层基线（v1/approved/candidate）＋黄红线判定 |
+| **基线建设** | `run.bat baseline create --tier candidate --run-ids <id,…> --device <设备>`<br>`run.bat baseline promote --file <候选文件> --tier v1\|approved --reviewer <评审人>`<br>`run.bat baseline list` | 方案第 7 章。create 逐组校验（采样数、无失败轮、CV≤10%、事件齐全、单一构建、单一指纹、无漂移、设备已登记、渠道已填）并带完整身份字段；**只有 promote 能晋级且必须记评审人**；v1 冻结后需 `--replace-v1` 才能重建。注册表 `data/baselines/<设备>/index.json` |
+| **回归判定** | `run.bat compare --run-ids <id,…>`（默认取本设备 approved + v1） | 三层报告：同时给相对上一批准与相对锚点 v1 的增量；环境指纹不一致 → `ENV_CHANGED` 不判定；耗时/内存（Private Bytes）/帧率分别按阈值表判；附 Mann-Whitney U 精确 p（参考）与建议 n＝16×(CV÷红线差)²。报告 `data/reports/compare_*.md/.json` |
+| **交替复测** | `run.bat retest --baseline-exe <旧包> --candidate-exe <新包> --scenario S2 --models <模型> -n 5` | 黄线 / RETEST 时用：两包 ABAB（每轮交换先后）各跑 n 次后直接对比 |
+| 测指定包 | `run`/`suite`/`fps-suite` 加 `--exe <snapmaker-orca.exe>` | 覆盖 settings.yaml 的被测包；`meta.orca_version` 记版本、`build_id`（exe+主 DLL 哈希）、渠道/安装方式（settings `orca.channel` / `orca.install_method`）、flavor（release / bridge） |
 | 单跑报告 | `run.bat report --run-ids <id,…> --out <文件>.html` | 自包含 MD/HTML：汇总、聚合统计、自检、事件、指标；不指定 --out 时打印 JSON 聚合 |
 | 飞书同步 | `run.bat sync --run-ids <id,…>`<br>`run.bat sync --baseline data/baselines/v1.json` | 需本机 lark-cli 登录；运行记录按 run_id、基线按 基线ID+场景+样本+设备 幂等 |
 | 回归自检 | `pytest tests/ -q`（不启动 Orca）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
@@ -58,10 +61,19 @@ run.bat suite --scenario S2 --samples M1,M2,M3,M5,M7 --repeat 5
 ```
 每次重复为全新实例，`repeat_index` 入 meta；结束输出中位数/P90/CV 并存 `data/reports/suite_*.json`。
 
-**C. 建基线 / 比对**
+**C. 建基线 v1（批次一）/ 每版本回归**
 ```bash
-run.bat baseline --name v1 --run-ids <suite JSON 里的 run_ids>   # 只取本批数据，避免混入历史调试 run
-run.bat compare --baseline data/baselines/v1.json                # PASS/OBSERVE/RETEST/REGRESSION
+# 1) 发布包上按 n=10 采样（--order interleaved 默认：每轮内样本随机、轮间交错）
+run.bat suite --exe <release>/snapmaker-orca.exe --scenario S2 --samples M1,M2,M7 --repeat 10 --device pt_work_pc
+# 2) 生成候选文件并逐组校验（BAD 组写明原因）
+run.bat baseline create --tier v1 --run-ids <suite JSON 里的 run_ids> --device pt_work_pc
+# 3) 评审通过后人工晋级（v1 冻结；以后每个批准版本晋级为 approved）
+run.bat baseline promote --file data/baselines/candidates/<文件>.json --tier v1 --reviewer <评审人>
+# 4) 新版本 n=5 初筛 → 三层对比
+run.bat suite --exe <新版>/snapmaker-orca.exe --scenario S2 --samples M1,M2,M7 --repeat 5 --device pt_work_pc
+run.bat compare --run-ids <本批 run_ids>                         # PASS/OBSERVE/RETEST/REGRESSION/ENV_CHANGED
+# 5) 黄线 / RETEST → 同机交替复测
+run.bat retest --baseline-exe <批准版> --candidate-exe <新版> --scenario S2 --samples M2 -n 5
 ```
 
 **D. 全链试采 + 报告**
@@ -112,13 +124,13 @@ OCR 判定终点时精度为 ±半个轮询周期（默认 0.25s），毫秒级�
 
 | 场景 | 起点（start） | 终点（end） | 不计入计时窗口 |
 |---|---|---|---|
-| S1 启动 | 拉起进程（Popen）前一刻 | 主窗口**可交互**；退回「可见」 | 进程发现等待 |
+| S1 启动 | 进程 StartTime | **T_ready**＝日志 `finished post_init` 时间戳；**T_show**＝`main frame firstly shown`（`ORCA_STARTUP_PROFILE=1`，golden 日志级别 info）；UIA 可见/可交互另列对照 | 日志等待与解析（窗口外） |
 | S2 加载 | 文件对话框点「打开」前一刻 | 「载入中/加载文件」OCR 消失 | 无（弹窗在窗口内，见下） |
 | S3 切片 | 发送 Ctrl+R 前一刻 | 「走线类型」面板 OCR 出现 | 预加载（窗口外） |
 | S4 导出 | 另存对话框点「保存」前一刻 | 文件出现，且 大小>0 + 稳定≥1s + 句柄释放 | 下拉菜单、选择菜单项、对话框输入路径、产物校验 |
 | S5 资源 | —（无耗时指标） | — | —（指标是采样窗口内峰值/稳态） |
 | S7_LS 长稳 | 每轮：层高微调 + Ctrl+R | 每轮「走线类型」出现 | 回准备页、微调动作 |
-| S7_FPS 帧率 | 第一个注入事件（QPC） | 最后一个注入事件（QPC） | 启动与模型加载；帧数据只取注入窗口内 |
+| S7_FPS 帧率 | 第一个注入事件（QPC） | 最后一个注入事件（QPC） | 启动与模型加载；帧数据只取注入窗口内。帧源 `--frame-source auto`：PresentMon 有帧用它，缺失或未归因到被测进程（如 X99）时用 ETW DxgKrnl Present 间隔（同义于 MsBetweenPresents），所用帧源写进 `metrics.frames.frame_source`，基线只同源比较 |
 
 **S4 导出细则（最容易误解的部分）**
 
@@ -139,8 +151,11 @@ OCR 判定终点时精度为 ±半个轮询周期（默认 0.25s），毫秒级�
 **S3 重算证明**：每轮必须由参数微调触发重算（层高微调值不得回归上次切片快照），
 以产物时间戳更新为准入条件——否则源码会跳过已切好的盘，产出假数据。
 
-**S7_LS 内存口径**：每轮在同一起点（「走线类型」出现）采集内存，泄漏结论需看整条序列
-是否有持续增长趋势，单点值不入结论。
+**内存口径**：主口径 Private Bytes（`private_mb` / `private_peak_mb`），工作集（`ws_mb`）另列备查。
+S7_LS 每轮在同一起点（「走线类型」出现）采集，泄漏结论看整条 Private Bytes 序列是否持续增长，单点值不入结论。
+
+**注入前置检查**：输入桌面必须是 Default（锁屏时前台是 LockApp、截屏也能成功，旧检查会放行），
+拖动轨迹上每个点下的窗口必须属于被测进程（计划任务的控制台窗口曾挡住画布）；不满足即本轮失败。
 
 ## 目录结构（顶层）
 

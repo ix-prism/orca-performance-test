@@ -47,22 +47,63 @@ def _file_version(exe_path: str | Path) -> str | None:
         return None
 
 
-def exe_build_info(exe_path: str | Path) -> dict:
-    """写入 meta.orca_version：插桩包取标记文件，否则取 exe 文件版本。"""
+_BUILD_ID_CACHE: dict = {}
+
+
+def build_id(exe_path: str | Path) -> str | None:
+    """构建身份：exe + 主 DLL（Snapmaker_Orca.dll）内容哈希前 12 位。
+
+    同一版本号（如 2.4.2.0）可能对应不同构建（便携包 / 安装包 / 自编译），只认版本号会把
+    不同构建混进同一基线组。按 (路径, 大小, mtime) 缓存，避免每轮重复哈希 70MB。"""
+    import hashlib
+
     exe = Path(exe_path)
+    files = [exe] + [f for f in (exe.parent / "Snapmaker_Orca.dll",) if f.exists()]
+    try:
+        key = tuple((str(f), f.stat().st_size, f.stat().st_mtime_ns) for f in files)
+    except OSError:
+        return None
+    if key in _BUILD_ID_CACHE:
+        return _BUILD_ID_CACHE[key]
+    h = hashlib.sha256()
+    for f in files:
+        with open(f, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+    _BUILD_ID_CACHE[key] = h.hexdigest()[:12]
+    return _BUILD_ID_CACHE[key]
+
+
+def exe_build_info(exe_path: str | Path) -> dict:
+    """写入 meta.orca_version：插桩包取标记文件，否则取 exe 文件版本；都带 build_id 与渠道。
+
+    渠道 / 安装方式来自 settings.yaml 的 orca.channel / orca.install_method（方案 3.3：
+    每次基线记录完整版本号、下载渠道、安装方式），未填时为空、基线校验会提示。"""
+    exe = Path(exe_path)
+    try:
+        from orca_perf.config import get_settings
+        o = get_settings().raw.get("orca", {})
+        channel, install = o.get("channel") or "", o.get("install_method") or ""
+    except Exception:
+        channel = install = ""
     marker = read_pack_marker(exe)
     if marker:
         return {
             # 报告/飞书只显示 version 字段：带 +bridge 后缀，一眼区分插桩包
             "version": f"{marker.get('orca_ref')}+bridge",
             "instrumented": True,
+            "flavor": "bridge",
             "orca_commit": marker.get("orca_commit"),
             "bridge_ref": marker.get("bridge_ref"),
             "build_type": marker.get("build_type"),
             "built_at": marker.get("built_at"),
+            "build_id": build_id(exe),
+            "channel": channel or "orca-test-bridge 注入构建",
+            "install_method": install or "pack",
             "exe": str(exe),
         }
-    return {"version": _file_version(exe), "instrumented": False, "exe": str(exe)}
+    return {"version": _file_version(exe), "instrumented": False, "flavor": "release",
+            "build_id": build_id(exe), "channel": channel, "install_method": install, "exe": str(exe)}
 
 
 # ------------------------------------------------------------------ 桥交叉校验

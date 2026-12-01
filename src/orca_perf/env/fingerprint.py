@@ -23,6 +23,7 @@ class Fingerprint:
     memory_speed_mt_s: int | None      # 实际运行值（非标称）
     disk_model: str
     gpu: list = field(default_factory=list)
+    os_build: str = ""                 # 补丁级别（CurrentBuild.UBR + DisplayVersion），方案 3.3
 
     def fingerprint_id(self) -> str:
         """指纹哈希：任一项变化即视为环境变化。"""
@@ -44,7 +45,18 @@ def collect() -> Fingerprint:
         memory_speed_mt_s=extra.get("memory_speed_mt_s"),
         disk_model=extra.get("disk_model", "unknown"),
         gpu=extra.get("gpu", []),
+        os_build=extra.get("os_build", ""),
     )
+
+
+def collect_environment() -> dict:
+    """受控环境项（分辨率 / 缩放 / 刷新率 / 电源计划）：入档，不进指纹 ID。"""
+    try:
+        from orca_perf.sysplat import windows as _w
+        import platform as _p
+        return _w.collect_environment() if _p.system() == "Windows" else {}
+    except Exception as e:
+        return {"error": str(e)[:120]}
 
 
 def _tokens(s: str) -> set[str]:

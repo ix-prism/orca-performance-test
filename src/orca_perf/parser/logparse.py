@@ -121,3 +121,38 @@ def stage_diff(lines: list[LogLine],
         dt = (datetime.fromisoformat(hits[i]["ts"]) - datetime.fromisoformat(hits[i - 1]["ts"])).total_seconds()
         hits[i]["delta_s"] = round(dt, 3)
     return hits
+
+
+# ------------------------------------------------------------------ 启动里程碑（规范 T_show / T_ready）
+
+ANCHOR_SHOW = "main frame firstly shown"      # GUI_App.cpp，info 级
+ANCHOR_READY = "finished post_init"           # GUI_App.cpp，info 级
+PROFILE_RE = re.compile(r"\[StartupProfile\] phase=(?P<phase>\S+)(?: step=(?P<step>\S+) step_ms=(?P<ms>[\d.]+))?"
+                        r"(?: end total_ms=(?P<total>[\d.]+))?")
+
+
+def startup_milestones(log_path: Path, process_create_epoch: float) -> dict:
+    """规范启动口径：日志行微秒时间戳 − 进程 StartTime（不用"轮询看见日志"的时刻，避免刷盘延迟）。
+
+    返回 {t_show_ms, t_ready_ms, profile:{phase: {step: ms, total_ms}}}；锚点缺失的键不出现。
+    日志时间戳是本地时间，按本机时区换算为 epoch 后与 psutil create_time 相减。
+    锚点是 info 级日志：golden 配置须 log_severity_level=info（见 core/datadir.REQUIRED_CONF）。
+    """
+    out: dict = {"log": str(log_path)}
+    profile: dict = {}
+    for ln in parse_file(log_path):
+        ms = (ln.ts.timestamp() - process_create_epoch) * 1000.0
+        if "t_show_ms" not in out and ANCHOR_SHOW in ln.msg:
+            out["t_show_ms"] = round(ms, 1)
+        elif "t_ready_ms" not in out and ANCHOR_READY in ln.msg:
+            out["t_ready_ms"] = round(ms, 1)
+        m = PROFILE_RE.search(ln.msg)
+        if m:
+            ph = profile.setdefault(m.group("phase"), {})
+            if m.group("step"):
+                ph[m.group("step")] = float(m.group("ms"))
+            if m.group("total"):
+                ph["total_ms"] = float(m.group("total"))
+    if profile:
+        out["profile"] = profile
+    return out

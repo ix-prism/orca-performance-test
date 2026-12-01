@@ -138,6 +138,8 @@ def cmd_suite(args) -> int:
     if scen != "S1" and not items:
         print(f"{scen} 需要 --samples 或 --models", file=sys.stderr)
         return 2
+    if scen == "S1" and not items:
+        items = [("-", None)]          # 不带文件的热/冷启动
 
     out_dir = Path(args.out_dir).resolve() if args.out_dir else None
     if scen == "S4" and out_dir is None:
@@ -147,58 +149,70 @@ def cmd_suite(args) -> int:
     results: dict[str, list[float]] = {}
     run_ids: list[str] = []
 
-    for name, path in items:
-        durations: list[float] = []
-        for i in range(args.repeat):
-            if scen == "S1":
-                o = eng.run_s1(cache, with_file=path,
-                               min_free_mem_gb=args.min_free_gb)
-            else:
-                lr = dapp.launch(s.exe_path, s.process_names)
-                try:
-                    via = _effective_via(path, args.via)
-                    prep = None
-                    if scen in ("S3", "S4"):
-                        print(f"  预置: 打开项目 {path.name}（via={via}）…", flush=True)
-                        res = dapp.load_model(lr.pid, path, via=via)     # 预置（窗口外）
-                        print(f"  预置: 加载完成 evidence={res['evidence']} "
-                              f"dialogs={res.get('project_dialogs', [])}", flush=True)
-                        prep = dapp.ensure_printer(
-                            lr.pid, strict=not args.allow_project_preset)  # 统一机型
-                        print(f"  预置: 打印机={prep['printer']} 工艺={prep['process']}"
-                              f"{'（已切换）' if prep['changed'] else ''} "
-                              f"二次弹窗={prep.get('dialogs', [])}"
-                              f"{' ⚠ ' + prep['warning'] if prep.get('warning') else ''}",
-                              flush=True)
-                        if scen == "S4":
-                            t_sl = _t.time()
-                            dapp.trigger_slice(lr.pid)
-                            print("  预置: 切片中（不计时）…", flush=True)
-                            dapp.wait_slice_done(timeout_s=600, pid=lr.pid)  # 预置（窗口外）
-                            print(f"  预置: 切片完成 {_t.time()-t_sl:.1f}s", flush=True)
-                    params = {"pid": lr.pid, "model": str(path), "sample": name,
-                              "via": via, "min_free_mem_gb": args.min_free_gb, "prep": prep}
-                    if prep is not None:
-                        params["effective_prep"] = prep
+    import random as _rnd
+    seed = int(_t.time())
+    rng = _rnd.Random(seed)
+    if getattr(args, "order", "interleaved") == "interleaved":
+        # 每一轮内样本顺序随机、轮间交错：状态漂移对各样本均等（方案 6.1 随机化以整组为单位）
+        plan = [(n, p, i) for i in range(args.repeat)
+                for (n, p) in rng.sample(items, len(items))]
+    else:
+        plan = [(n, p, i) for (n, p) in items for i in range(args.repeat)]
+    durations_by: dict[str, list[float]] = {}
+    for name, path, i in plan:
+        durations = durations_by.setdefault(name, [])
+        if scen == "S1":
+            o = eng.run_s1(cache, with_file=path,
+                           min_free_mem_gb=args.min_free_gb)
+        else:
+            lr = dapp.launch(s.exe_path, s.process_names)
+            try:
+                via = _effective_via(path, args.via)
+                prep = None
+                if scen in ("S3", "S4"):
+                    print(f"  预置: 打开项目 {path.name}（via={via}）…", flush=True)
+                    res = dapp.load_model(lr.pid, path, via=via)     # 预置（窗口外）
+                    print(f"  预置: 加载完成 evidence={res['evidence']} "
+                          f"dialogs={res.get('project_dialogs', [])}", flush=True)
+                    prep = dapp.ensure_printer(
+                        lr.pid, strict=not args.allow_project_preset)  # 统一机型
+                    print(f"  预置: 打印机={prep['printer']} 工艺={prep['process']}"
+                          f"{'（已切换）' if prep['changed'] else ''} "
+                          f"二次弹窗={prep.get('dialogs', [])}"
+                          f"{' ⚠ ' + prep['warning'] if prep.get('warning') else ''}",
+                          flush=True)
                     if scen == "S4":
-                        params["out_dir"] = str(out_dir)
-                    o = eng.run_scenario(scen, cache, repeat_index=i, params=params)
-                finally:
-                    try:
-                        dapp.quit_orca(lr.pid, graceful_s=30)
-                    except Exception:
-                        pass
-            run_ids.append(o.run_id)
-            if o.ok and o.duration_ms is not None:
-                durations.append(o.duration_ms)
-            print(f"  {scen}/{name} rep{i+1}/{args.repeat}: ok={o.ok} "
-                  f"{o.duration_ms}ms {(o.failure or '')[:60]}", flush=True)
-            _t.sleep(args.gap)
+                        t_sl = _t.time()
+                        dapp.trigger_slice(lr.pid)
+                        print("  预置: 切片中（不计时）…", flush=True)
+                        dapp.wait_slice_done(timeout_s=600, pid=lr.pid)  # 预置（窗口外）
+                        print(f"  预置: 切片完成 {_t.time()-t_sl:.1f}s", flush=True)
+                params = {"pid": lr.pid, "model": str(path), "sample": name,
+                          "via": via, "min_free_mem_gb": args.min_free_gb, "prep": prep}
+                if prep is not None:
+                    params["effective_prep"] = prep
+                if scen == "S4":
+                    params["out_dir"] = str(out_dir)
+                o = eng.run_scenario(scen, cache, repeat_index=i, params=params)
+            finally:
+                try:
+                    dapp.quit_orca(lr.pid, graceful_s=30)
+                except Exception:
+                    pass
+        run_ids.append(o.run_id)
+        if getattr(args, "collect", None) is not None:
+            args.collect.append(o.run_id)
+        if o.ok and o.duration_ms is not None:
+            durations.append(o.duration_ms)
+        print(f"  {scen}/{name} rep{i+1}/{args.repeat}: ok={o.ok} "
+              f"{o.duration_ms}ms {(o.failure or '')[:60]}", flush=True)
+        _t.sleep(args.gap)
+    for name, durations in durations_by.items():
         if durations:
             results[name] = durations
 
-    report: dict = {"scenario": scen, "repeat": args.repeat,
-                    "samples": [n for n, _ in items], "run_ids": run_ids, "summary": {}}
+    report: dict = {"scenario": scen, "repeat": args.repeat, "order": getattr(args, "order", "sequential"),
+                    "order_seed": seed, "samples": [n for n, _ in items], "run_ids": run_ids, "summary": {}}
     print("=== 汇总（n / 中位数 / P90 / CV）===")
     for name, vals in results.items():
         st = summarize(vals)
@@ -316,7 +330,7 @@ def cmd_run(args) -> int:
         m = _json.loads(rp.read_text(encoding="utf-8")).get("metrics", {})
         keep = {k: m[k] for k in ("end_evidence", "size_mb", "motion_segments",
                                   "sampling", "steady_state", "tiers", "configs",
-                                  "durations_ms", "ws_mb", "median_fps", "fps_1pct_low")
+                                  "durations_ms", "private_mb", "ws_mb", "median_fps", "fps_1pct_low")
                 if k in m}
         if keep:
             print("metrics:", _json.dumps(keep, ensure_ascii=False)[:800])
@@ -349,20 +363,21 @@ def cmd_fps_suite(args) -> int:
             for trace_on in order:
                 k += 1
                 params = {"op": op, "seconds": args.seconds, "hz": args.hz, "perf_trace": trace_on,
-                          "min_free_mem_gb": args.min_free_gb}
+                          "min_free_mem_gb": args.min_free_gb, "frame_source": args.frame_source}
                 if model:
                     params["model"] = str(model)
                     params["sample"] = model.stem
                 o = eng.run_scenario("S7_FPS", CacheMode.HOT, repeat_index=i, params=params)
                 rp = s.data_root / "runs" / o.run_id / "result.json"
                 m = _json.loads(rp.read_text(encoding="utf-8")).get("metrics", {}) if rp.exists() else {}
-                pm = m.get("presentmon") or {}
+                pm = m.get("frames") or {}           # 规范帧源（PresentMon 或 ETW Present，见 frame_source）
                 ct = m.get("canvas_trace") or {}
                 rec = {
                     "op": op, "trace": trace_on, "index": i, "warmup": i < args.warmup,
                     "run_id": o.run_id, "ok": o.ok, "failure": (o.failure or "")[:200],
                     "p95_ms": pm.get("p95_ms"), "p99_ms": pm.get("p99_ms"), "p50_ms": pm.get("p50_ms"),
                     "over_budget_pct": pm.get("over_budget_pct"), "frames": pm.get("frames"),
+                    "frame_source": pm.get("frame_source"),
                     "achieved_hz": (m.get("input") or {}).get("achieved_hz"),
                     "refresh_hz": m.get("refresh_hz"),
                     "trace_render_cpu_p95": (ct.get("render_cpu") or {}).get("p95_ms"),
@@ -380,7 +395,10 @@ def cmd_fps_suite(args) -> int:
         for trace_on in variants:
             rs = [r for r in runs if r["op"] == op and r["trace"] == trace_on and not r["warmup"]]
             ok = [r for r in rs if r["ok"] and r["p95_ms"] is not None]
-            g = {"runs": len(rs), "ok_runs": len(ok), "valid_for_baseline": len(ok) == args.repeat == len(rs)}
+            srcs = sorted({r["frame_source"] for r in ok if r["frame_source"]})
+            # 不同帧源不可混成一组基线：混源时整组不可作基线
+            g = {"runs": len(rs), "ok_runs": len(ok), "frame_sources": srcs,
+                 "valid_for_baseline": len(ok) == args.repeat == len(rs) and len(srcs) == 1}
             if ok:
                 g["p95_ms"] = fstats.aggregate_runs([r["p95_ms"] for r in ok])
                 g["over_budget_pct"] = fstats.aggregate_runs([r["over_budget_pct"] for r in ok])
@@ -399,7 +417,8 @@ def cmd_fps_suite(args) -> int:
     out = Path(args.out) if args.out else s.data_root / "reports" / f"fps_suite_{_t.strftime('%Y%m%d-%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     report = {"params": {"ops": ops, "repeat": args.repeat, "warmup": args.warmup, "seconds": args.seconds,
-                         "hz": args.hz, "ab_trace": bool(args.ab_trace), "model": str(model) if model else None},
+                         "hz": args.hz, "ab_trace": bool(args.ab_trace), "model": str(model) if model else None,
+                         "frame_source": args.frame_source},
               "groups": groups, "ab_trace": ab, "runs": runs}
     out.write_text(_json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -407,7 +426,7 @@ def cmd_fps_suite(args) -> int:
     for key, g in groups.items():
         p = g.get("p95_ms") or {}
         ob = g.get("over_budget_pct") or {}
-        print(f"  {key:22s} n={g['ok_runs']}/{g['runs']} 基线可用={g['valid_for_baseline']}  "
+        print(f"  {key:22s} n={g['ok_runs']}/{g['runs']} 帧源={','.join(g['frame_sources'])} 基线可用={g['valid_for_baseline']}  "
               f"p95 中位 {p.get('median')}ms [{p.get('min')}–{p.get('max')}] CV {p.get('cv_pct')}%  "
               f"超预算中位 {ob.get('median')}%")
     for op, c in ab.items():
@@ -525,32 +544,155 @@ def cmd_report(args) -> int:
     return 0
 
 
+def _ids(v) -> list[str] | None:
+    return [x.strip() for x in v.split(",") if x.strip()] if v else None
+
+
+def _registry_root():
+    return get_settings().data_root / "baselines"
+
+
 def cmd_baseline(args) -> int:
+    """基线管理（方案第 7 章）：create 生成候选/基线文件并逐组校验；promote 人工晋级；list 查看注册表。"""
+    import json as _json
     from pathlib import Path
+    from orca_perf.report import compare as bl
     from orca_perf.report.aggregate import aggregate
-    from orca_perf.report.compare import save_baseline
     s = get_settings()
-    run_ids = [x.strip() for x in args.run_ids.split(",")] if args.run_ids else None
-    rows = aggregate(Path(args.runs) if args.runs else s.data_root / "runs",
-                     run_ids=run_ids)
-    out = Path(args.out) if args.out else s.data_root / "baselines" / f"{args.name}.json"
-    save_baseline(rows, out, tier=args.name, note=args.note or "")
-    print(f"基线已保存: {out}（{len(rows)} 组）")
+    sizes = s.raw.get("sample_sizes", {})
+    if args.action == "create":
+        rows = aggregate(Path(args.runs) if args.runs else s.data_root / "runs", run_ids=_ids(args.run_ids))
+        min_n = sizes.get("baseline_v1", 10) if args.tier == "v1" else sizes.get("screening", 5)
+        doc = bl.build_baseline(rows, args.tier, device_id=args.device, note=args.note or "",
+                                min_n=min_n, cv_limit_pct=float(sizes.get("cv_retest_pct", 10)))
+        out = Path(args.out) if args.out else s.data_root / "baselines" / "candidates" / f"{doc['baseline_id']}.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(_json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        bad = {k: g for k, g in doc["groups"].items() if not g["valid"]}
+        print(f"已生成 {doc['tier']} 文件：{out}")
+        print(f"  设备 {doc['device_id']}  指纹 {doc['fingerprint_id']}  构建 {doc['build_id']}  "
+              f"版本 {(doc['orca_version'] or {}).get('version')}")
+        for k, g in doc["groups"].items():
+            print(f"  {'OK ' if g['valid'] else 'BAD'} {k}: n={g['n']} 中位 {g['median_ms']} CV {g['cv_pct']}%"
+                  + ("" if g["valid"] else f"  <- {'; '.join(g['issues'])}"))
+        if args.tier != "candidate":
+            print("提示：create 只生成文件；评审通过后用 baseline promote 晋级（禁止自动晋级）")
+        return 0 if not bad else 1
+    if args.action == "promote":
+        try:
+            out, dropped = bl.promote(Path(args.file), _registry_root(), args.tier, args.reviewer,
+                                      allow_partial=args.allow_partial, replace_v1=args.replace_v1)
+        except ValueError as e:
+            print(f"拒绝晋级：{e}", file=sys.stderr)
+            return 2
+        print(f"已晋级为 {args.tier}：{out}" + (f"（剔除不合格组 {len(dropped)} 个）" if dropped else ""))
+        return 0
+    root = _registry_root()
+    if args.device:
+        devs = [args.device]
+    elif root.exists():
+        devs = sorted(d.name for d in root.iterdir() if d.is_dir() and (d / "index.json").exists())
+    else:
+        devs = []
+    if not devs:
+        print("注册表为空（data/baselines/<设备>/index.json）")
+    for d in devs:
+        idx = bl.load_index(root, d)
+        print(f"[{d}] v1={idx.get('v1')}  approved={idx.get('approved')}")
+        for h in idx.get("history", [])[-10:]:
+            print(f"    {h['at']} {h['tier']:8s} {h['file']}  版本 {h.get('version')} "
+                  f"build {h.get('build_id')} 评审 {h['reviewer']}")
     return 0
 
 
 def cmd_compare(args) -> int:
+    """候选 vs 上一批准 & 锚点 v1（三层）。默认从注册表取设备的 approved / v1；--baseline 可指定单个文件。"""
     import json as _json
+    import time as _t
     from pathlib import Path
+    from orca_perf.report import compare as bl
     from orca_perf.report.aggregate import aggregate
-    from orca_perf.report.compare import compare, format_report
     s = get_settings()
-    baseline = _json.loads(Path(args.baseline).read_text(encoding="utf-8"))
-    rows = aggregate(Path(args.runs) if args.runs else s.data_root / "runs")
-    verdicts = compare(rows, baseline, s.thresholds)
-    print(format_report(verdicts, baseline.get("tier", "baseline")))
-    red = [v for v in verdicts if v["level"] == "REGRESSION"]
-    return 1 if red else 0
+    rows = aggregate(Path(args.runs) if args.runs else s.data_root / "runs", run_ids=_ids(args.run_ids))
+    if args.baseline:
+        approved, v1 = _json.loads(Path(args.baseline).read_text(encoding="utf-8")), None
+    else:
+        devs = {d for r in rows for d in r.get("devices", [])}
+        device = args.device or (devs.pop() if len(devs) == 1 else "")
+        if not device:
+            print("候选数据涉及多台设备或无设备标识：用 --device 指定", file=sys.stderr)
+            return 2
+        approved = bl.current(_registry_root(), device, "approved")
+        v1 = bl.current(_registry_root(), device, "v1")
+        if not approved and not v1:
+            print(f"设备 {device} 没有已晋级的基线（baseline promote）", file=sys.stderr)
+            return 2
+    builds = {b: v for r in rows for b, v in (r.get("builds") or {}).items()}
+    fps = sorted({f for r in rows for f in r.get("fingerprint_ids", [])})
+    ident = dict(next(iter(builds.values()), {})) if len(builds) == 1 else {"version": f"mixed({len(builds)})"}
+    ident["build_id"] = next(iter(builds)) if len(builds) == 1 else "mixed"
+    ident["fingerprint_id"] = ",".join(fps)
+    sizes = s.raw.get("sample_sizes", {})
+    table = bl.dual_compare(rows, approved, v1, s.thresholds, floor_n=sizes.get("screening", 5))
+    md = bl.format_report(table, approved, v1, ident)
+    print(md)
+    out = Path(args.out) if args.out else s.data_root / "reports" / f"compare_{_t.strftime('%Y%m%d_%H%M%S')}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(md, encoding="utf-8")
+    out.with_suffix(".json").write_text(_json.dumps(table, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"\n报告：{out}")
+    return 1 if any(bl.overall_level(r) == "REGRESSION" for r in table) else 0
+
+
+def cmd_retest(args) -> int:
+    """同机交替复测（方案 7.2 / 6.4）：基线版与候选版按 ABAB…（每轮交换先后）各跑 n 次，再直接对比。
+
+    命中黄线 / RETEST 时用；两侧在同一时段交替执行，热漂移与后台漂移对两侧均等。"""
+    import argparse as _ap
+    import json as _json
+    import time as _t
+    from pathlib import Path
+    from orca_perf.report import compare as bl
+    from orca_perf.report.aggregate import aggregate
+    s = get_settings()
+    exes = {"baseline": str(Path(args.baseline_exe).resolve()),
+            "candidate": str(Path(args.candidate_exe).resolve())}
+    for k, v in exes.items():
+        if not Path(v).exists():
+            print(f"{k} exe 不存在：{v}", file=sys.stderr)
+            return 2
+    collected: dict[str, list[str]] = {"baseline": [], "candidate": []}
+    orig = s.raw["orca"]["exe_path"]
+    try:
+        for i in range(args.repeat):
+            order = ["baseline", "candidate"] if i % 2 == 0 else ["candidate", "baseline"]
+            for side in order:
+                s.raw["orca"]["exe_path"] = exes[side]
+                ns = _ap.Namespace(scenario=args.scenario, samples=args.samples, models=args.models,
+                                   case_set=None, case_ids=None, case_filter=None, repeat=1, gap=args.gap,
+                                   cache=args.cache, via=args.via, allow_project_preset=False, out_dir=None,
+                                   min_free_gb=args.min_free_gb, device=args.device, operator=args.operator,
+                                   bridge_check=False, order="sequential", exe=None, collect=collected[side])
+                print(f"[retest {i + 1}/{args.repeat}] {side}: {exes[side]}", flush=True)
+                cmd_suite(ns)
+    finally:
+        s.raw["orca"]["exe_path"] = orig
+    runs = s.data_root / "runs"
+    base_rows = aggregate(runs, collected["baseline"])
+    cand_rows = aggregate(runs, collected["candidate"])
+    sizes = s.raw.get("sample_sizes", {})
+    base_doc = bl.build_baseline(base_rows, "candidate", device_id=args.device, min_n=args.repeat,
+                                 cv_limit_pct=float(sizes.get("cv_retest_pct", 10)))
+    base_doc["baseline_id"] = "retest-baseline-side"
+    table = bl.dual_compare(cand_rows, base_doc, None, s.thresholds, floor_n=sizes.get("screening", 5))
+    md = bl.format_report(table, base_doc, None, {"version": "候选侧", "build_id": "", "fingerprint_id": ""})
+    md = md.replace("vs 上一批准", "vs 基线侧（交替复测）")
+    print(md)
+    out = s.data_root / "reports" / f"retest_{_t.strftime('%Y%m%d_%H%M%S')}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(md + "\n\nrun_ids: " + _json.dumps(collected, ensure_ascii=False), encoding="utf-8")
+    print(f"\n报告：{out}")
+    return 1 if any(bl.overall_level(r) == "REGRESSION" for r in table) else 0
 
 
 def cmd_sync(args) -> int:
@@ -607,6 +749,9 @@ def main(argv=None) -> int:
     suite.add_argument("--min-free-gb", type=float, default=8.0)
     suite.add_argument("--device", default="")
     suite.add_argument("--operator", default="")
+    suite.add_argument("--exe", default=None, help="覆盖 settings.yaml 的被测 exe（测已构建包 / 发布包）")
+    suite.add_argument("--order", choices=["interleaved", "sequential"], default="interleaved",
+                       help="interleaved：每轮内样本顺序随机、轮间交错（抵消状态漂移，方案 6.1）")
     suite.add_argument("--bridge-check", action="store_true", help="激活 orca-test-bridge，在计时窗口外用桥内部状态复核 S2/S3 终点（需插桩包；正式基线勿开）")
     suite.set_defaults(func=cmd_suite)
 
@@ -632,6 +777,7 @@ def main(argv=None) -> int:
     run.add_argument("--param", action="append", default=[], help="key=value，可重复")
     run.add_argument("--device", default="")
     run.add_argument("--operator", default="")
+    run.add_argument("--exe", default=None, help="覆盖 settings.yaml 的被测 exe")
     run.add_argument("--bridge-check", action="store_true", help="激活 orca-test-bridge，在计时窗口外用桥内部状态复核 S2/S3 终点（需插桩包；正式基线勿开）")
     run.set_defaults(func=cmd_run)
 
@@ -646,6 +792,9 @@ def main(argv=None) -> int:
     fs.add_argument("--model", default=None)
     fs.add_argument("--perf-trace", action="store_true")
     fs.add_argument("--ab-trace", action="store_true", help="trace 关/开交替执行并对比 p95（打点开销）")
+    fs.add_argument("--frame-source", choices=["auto", "presentmon", "etw"], default="auto",
+                    help="规范帧源：auto=PresentMon 有帧用它，缺失/未归因时用 ETW Present 间隔；基线须同源")
+    fs.add_argument("--exe", default=None, help="覆盖 settings.yaml 的被测 exe")
     fs.add_argument("--gap", type=float, default=2.0)
     fs.add_argument("--min-free-gb", type=float, default=8.0)
     fs.add_argument("--out", default=None)
@@ -690,19 +839,47 @@ def main(argv=None) -> int:
                      help="输出格式；缺省有 --out 按后缀，否则打印 JSON 聚合")
     rep.set_defaults(func=cmd_report)
 
-    bl = sub.add_parser("baseline")
-    bl.add_argument("--name", required=True, help="基线名（v1 / approved / candidate 语义自定）")
-    bl.add_argument("--runs", default=None)
-    bl.add_argument("--out", default=None)
-    bl.add_argument("--note", default="")
-    bl.add_argument("--run-ids", default=None,
-                    help="只取这些 run_id（逗号分隔；suite 输出的 JSON 里可直接复制）")
+    bl = sub.add_parser("baseline", help="基线管理：create / promote / list（方案第 7 章）")
+    blsub = bl.add_subparsers(dest="action", required=True)
+    bc = blsub.add_parser("create", help="从 run 生成候选/基线文件并逐组校验（不晋级）")
+    bc.add_argument("--tier", choices=["candidate", "approved", "v1"], default="candidate")
+    bc.add_argument("--run-ids", default=None, help="逗号分隔（suite 汇总 JSON 里可复制）")
+    bc.add_argument("--runs", default=None)
+    bc.add_argument("--device", default="")
+    bc.add_argument("--note", default="")
+    bc.add_argument("--out", default=None)
+    bp = blsub.add_parser("promote", help="评审通过后人工晋级为 approved / v1")
+    bp.add_argument("--file", required=True)
+    bp.add_argument("--tier", choices=["approved", "v1"], required=True)
+    bp.add_argument("--reviewer", required=True)
+    bp.add_argument("--allow-partial", action="store_true", help="剔除不合格组后晋级其余组")
+    bp.add_argument("--replace-v1", action="store_true", help="锚点 v1 已存在时显式重建（环境/方法变化）")
+    bls = blsub.add_parser("list", help="查看注册表")
+    bls.add_argument("--device", default="")
     bl.set_defaults(func=cmd_baseline)
 
-    cmp_ = sub.add_parser("compare")
-    cmp_.add_argument("--baseline", required=True)
+    cmp_ = sub.add_parser("compare", help="候选 vs 上一批准 & 锚点 v1（三层报告）")
+    cmp_.add_argument("--run-ids", default=None)
     cmp_.add_argument("--runs", default=None)
+    cmp_.add_argument("--device", default="")
+    cmp_.add_argument("--baseline", default=None, help="指定单个基线文件（不走注册表）")
+    cmp_.add_argument("--out", default=None)
     cmp_.set_defaults(func=cmd_compare)
+
+    rt = sub.add_parser("retest", help="同机交替复测：基线版 / 候选版 ABAB 各跑 n 次后直接对比")
+    rt.add_argument("--baseline-exe", required=True)
+    rt.add_argument("--candidate-exe", required=True)
+    rt.add_argument("--scenario", required=True, choices=["S1", "S2", "S3", "S4"])
+    rt.add_argument("--samples", default=None)
+    rt.add_argument("--models", default=None)
+    rt.add_argument("-n", "--repeat", type=int, default=5)
+    rt.add_argument("--cache", choices=["hot", "cold"], default="hot")
+    rt.add_argument("--via", choices=["import", "open_project"], default="import")
+    rt.add_argument("--gap", type=float, default=2.0)
+    rt.add_argument("--min-free-gb", type=float, default=8.0)
+    rt.add_argument("--device", default="")
+    rt.add_argument("--operator", default="")
+    rt.set_defaults(func=cmd_retest)
 
     sync = sub.add_parser("sync")
     sync.add_argument("--runs", default=None)
@@ -714,6 +891,14 @@ def main(argv=None) -> int:
 
     args = p.parse_args(argv)
     _validate_config_or_exit()
+    if getattr(args, "exe", None):
+        from pathlib import Path as _P
+        exe = _P(args.exe).resolve()
+        if not exe.exists():
+            print(f"--exe 不存在：{exe}", file=sys.stderr)
+            return 2
+        get_settings().raw["orca"]["exe_path"] = str(exe)
+        print(f"[exe] 被测包：{exe}")
     return args.func(args)
 
 

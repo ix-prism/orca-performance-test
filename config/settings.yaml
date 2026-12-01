@@ -2,6 +2,9 @@
 orca:
   # TODO: 确认被测版本安装路径（记录版本号与渠道，方案 3.3）
   exe_path: "E:/snaporca/orca性能测试/portable_bd7057c/Snapmaker_Orca/snapmaker-orca.exe"
+  # 方案 3.3：基线记录完整版本号、下载渠道、安装方式（写进 meta.orca_version，基线校验会检查）
+  channel: ""             # 如 "官网 release" / "GitHub Releases" / "内部 CI artifact"
+  install_method: ""      # 如 "installer" / "portable"
   datadir: "%APPDATA%/Snapmaker_Orca"     # 日志与用户配置目录（方案 2.1）
   # 每次启动从黄金配置复制全新副本作 --datadir（run.bat golden 生成；见 core/datadir.py）
   datadir_mode: golden_copy               # golden_copy | user（user = 沿用上面的用户目录）

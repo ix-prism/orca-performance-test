@@ -2,7 +2,8 @@
 
 口径（与方案一致，报告中必须注明）：
 - CPU%：100% = 单逻辑核，多核可超 100%（另记整机归一占比）；
-- 内存：rss = 工作集（Windows WorkingSetSize），vms = 提交大小；
+- 内存：主口径 Private Bytes（psutil memory_info().private = PrivateUsage，规范要求），
+  工作集（rss）另列备查，不能互相替代；
 - 曲线上的最大值为「采样峰值」（非真峰值）；
 - 线程/句柄用于泄漏检测（持续上升不回落即泄漏证据）；
 - 多开场景按 PID 归属采样（S5 attribution: per_instance_pid）；
@@ -27,7 +28,7 @@ class Sample:
     cpu_pct: float        # 进程合计（100%=单核）
     cpu_norm_pct: float   # 整机归一（除以逻辑核数）
     ws_mb: float          # 工作集
-    commit_mb: float      # 提交
+    private_mb: float     # Private Bytes（规范内存口径）
     threads: int
     handles: int
     read_mb_s: float      # 磁盘读速率（进程级差分）
@@ -61,7 +62,7 @@ class ProcessSampler:
 
     def _sample_once(self) -> Sample | None:
         cpu = 0.0
-        ws = commit = 0.0
+        ws = private = 0.0
         threads = handles = 0
         read_b = write_b = 0
         now = time.time()
@@ -83,7 +84,7 @@ class ProcessSampler:
                     cpu += p.cpu_percent(interval=None)
                     mi = p.memory_info()
                     ws += mi.rss
-                    commit += mi.vms
+                    private += getattr(mi, "private", mi.vms)
                     threads += p.num_threads()
                     handles += p.num_handles() if psutil.WINDOWS else 0
                     io = p.io_counters()
@@ -105,7 +106,7 @@ class ProcessSampler:
         ncpu = psutil.cpu_count() or 1
         return Sample(
             t=now, cpu_pct=round(cpu, 2), cpu_norm_pct=round(cpu / ncpu, 2),
-            ws_mb=round(ws / 1024 / 1024, 1), commit_mb=round(commit / 1024 / 1024, 1),
+            ws_mb=round(ws / 1024 / 1024, 1), private_mb=round(private / 1024 / 1024, 1),
             threads=threads, handles=handles,
             read_mb_s=round(read_mb_s, 2), write_mb_s=round(write_mb_s, 2),
         )
@@ -184,8 +185,60 @@ def summarize_samples(samples: list[Sample]) -> dict:
     return {
         "n": len(samples),
         "cpu_peak_pct": peak("cpu_pct"), "cpu_mean_pct": round(mean("cpu_pct"), 2),
+        "private_peak_mb": peak("private_mb"), "private_mean_mb": round(mean("private_mb"), 1),
         "ws_peak_mb": peak("ws_mb"), "ws_mean_mb": round(mean("ws_mb"), 1),
-        "commit_peak_mb": peak("commit_mb"),
         "threads_peak": peak("threads"), "handles_peak": peak("handles"),
         "read_mb_s_peak": peak("read_mb_s"), "write_mb_s_peak": peak("write_mb_s"),
     }
+
+
+def private_mb(pid: int) -> float | None:
+    """主进程 + 子进程 Private Bytes（MB）。"""
+    try:
+        procs = [psutil.Process(pid)]
+        procs += procs[0].children(recursive=True)
+    except psutil.NoSuchProcess:
+        return None
+    total = 0
+    for p in procs:
+        try:
+            mi = p.memory_info()
+            total += getattr(mi, "private", mi.vms)
+        except psutil.Error:
+            pass
+    return round(total / 1024 / 1024, 1)
+
+
+class sampling_window:
+    """场景内资源采样（方案 5.3：加载/切片/导出期间 CPU / 内存峰值 + 完成后常驻内存增量）。
+
+    with sampling_window(ctx, pid, settle_s=2): ...  —— 进入时记录 Private Bytes 并启动 1Hz 采样；
+    退出（场景已返回、计时已结束）时停止采样、静置 settle_s 后再记一次 Private Bytes，
+    汇总写入 metrics.sampling（private_peak_mb / private_before_mb / private_after_mb / resident_delta_mb）。
+    """
+
+    def __init__(self, ctx, pid: int, settle_s: float = 0.0):
+        self.ctx, self.pid, self.settle_s = ctx, pid, settle_s
+        self.sampler: ProcessSampler | None = None
+        self.before: float | None = None
+
+    def __enter__(self):
+        self.before = private_mb(self.pid)
+        self.sampler = ProcessSampler(pids=[self.pid], interval_s=self.ctx.settings.sampling["interval_s"])
+        self.sampler.start()
+        return self
+
+    def __exit__(self, *exc):
+        samples = self.sampler.stop() if self.sampler else []
+        if self.settle_s:
+            time.sleep(self.settle_s)
+        after = private_mb(self.pid)
+        summary = summarize_samples(samples) if samples else {}
+        if samples:
+            self.sampler.save(self.ctx.store.dir / "samples.csv")
+        summary.update({"private_before_mb": self.before, "private_after_mb": after,
+                        "resident_delta_mb": round(after - self.before, 1)
+                        if after is not None and self.before is not None else None,
+                        "settle_s": self.settle_s})
+        self.ctx.params.setdefault("_late_metrics", {})["sampling"] = summary
+        return False

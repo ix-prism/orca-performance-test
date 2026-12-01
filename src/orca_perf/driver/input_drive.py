@@ -170,6 +170,61 @@ def wheel_zoom(cx: int, cy: int, seconds: float, hz: float = 240.0,
     return _result("zoom", hz, q0, q1, n, gaps)
 
 
+def input_desktop_name() -> str | None:
+    """当前接收输入的桌面名：'Default' = 正常桌面；'Winlogon' / None = 锁屏、UAC 安全桌面或无权访问。"""
+    DESKTOP_READOBJECTS, UOI_NAME = 0x0001, 2
+    user32.OpenInputDesktop.restype = wintypes.HANDLE
+    h = user32.OpenInputDesktop(0, False, DESKTOP_READOBJECTS)
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(256)
+        need = wintypes.DWORD()
+        if not user32.GetUserObjectInformationW(wintypes.HANDLE(h), UOI_NAME, buf, ctypes.sizeof(buf), ctypes.byref(need)):
+            return None
+        return buf.value
+    finally:
+        user32.CloseDesktop(wintypes.HANDLE(h))
+
+
+def _window_owner(x: int, y: int) -> tuple[int, str, str]:
+    """(pid, 顶层窗口类名, 标题) —— 屏幕点 (x,y) 下实际接收鼠标的窗口。"""
+    user32.WindowFromPoint.restype = wintypes.HWND
+    h = user32.WindowFromPoint(wintypes.POINT(x, y))
+    if not h:
+        return 0, "", ""
+    root = user32.GetAncestor(wintypes.HWND(h), 2) or h       # GA_ROOT
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(wintypes.HWND(root), ctypes.byref(pid))
+    cls = ctypes.create_unicode_buffer(128)
+    user32.GetClassNameW(wintypes.HWND(root), cls, 128)
+    title = ctypes.create_unicode_buffer(256)
+    user32.GetWindowTextW(wintypes.HWND(root), title, 256)
+    return pid.value, cls.value, title.value
+
+
+def check_input_target(pid: int, points: list[tuple[int, int]]) -> str:
+    """注入前置检查：桌面未锁定、每个落点下的窗口都属于被测进程。返回空串 = 通过，否则为失败原因。
+
+    实测坑（X99）：锁屏时 Ctrl+I 对话框永不出现；计划任务的 cmd 控制台弹在屏幕中央挡住画布，
+    拖动全落在控制台上、Orca 不出帧——两者都会产出"看似成功"的空数据，必须在注入前拦下。"""
+    desk = input_desktop_name()
+    if desk is None or desk.lower() != "default":
+        return f"输入桌面不可用（{desk or '无法打开'}）：机器处于锁屏/安全桌面，先解锁到桌面再测"
+    for x, y in points:
+        wpid, cls, title = _window_owner(x, y)
+        if wpid != pid:
+            return (f"注入点 ({x},{y}) 被其他窗口遮挡：pid={wpid} class={cls} title={title[:40]!r}"
+                    "（计划任务请用 'cmd /c start /min ...' 启动，或把遮挡窗口移开）")
+    return ""
+
+
+def rotate_points(cx: int, cy: int, radius: int = 220, n: int = 8) -> list[tuple[int, int]]:
+    """drag_rotate 轨迹上的采样点（含起点）。"""
+    return [(cx, cy)] + [(int(cx + radius * math.cos(2 * math.pi * k / n)),
+                          int(cy + radius * math.sin(2 * math.pi * k / n))) for k in range(n)]
+
+
 def refresh_rate_for_window(hwnd: int) -> int | None:
     """窗口所在显示器的当前刷新率（Hz）；帧预算按它计算。"""
 

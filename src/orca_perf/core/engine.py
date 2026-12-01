@@ -96,6 +96,7 @@ class Engine:
         # 被测包身份：插桩包（orca-test-bridge）与发行包分开标注，防止基线混比
         from orca_perf.driver import bridge as _bridge
         meta.orca_version = _bridge.exe_build_info(self.s.exe_path)
+        meta.environment = envfp.collect_environment()
 
         # 纪律 1（闸门）：自检不过即中止本轮、数据作废（方案 3.2/6.1）。
         # 只留痕不拦会把「低内存/锁屏/残留进程」下的数据混进基线。

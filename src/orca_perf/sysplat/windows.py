@@ -143,6 +143,7 @@ class WindowsAdapter(PlatformAdapter):
             except json.JSONDecodeError:
                 pass
         return {
+            "os_build": _os_build(),
             "cpu_name": run_ps("Get-CimInstance Win32_Processor | "
                                "Select-Object -First 1 -ExpandProperty Name"),
             "memory_speed_mt_s": int(speed) if speed.isdigit() else None,
@@ -150,3 +151,79 @@ class WindowsAdapter(PlatformAdapter):
             "disk_model": run_ps("Get-PhysicalDisk | Select-Object -First 1 "
                                  "-ExpandProperty FriendlyName") or "unknown",
         }
+
+
+def _os_build() -> str:
+    """操作系统版本与补丁级别：CurrentBuild.UBR（如 26200.9711）+ DisplayVersion（如 25H2）。"""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as k:
+            def q(name):
+                try:
+                    return winreg.QueryValueEx(k, name)[0]
+                except OSError:
+                    return ""
+            return f"{q('CurrentBuild')}.{q('UBR')} {q('DisplayVersion')}".strip()
+    except Exception:
+        return ""
+
+
+def collect_environment() -> dict:
+    """受控环境项（方案 3.2：分辨率 / 缩放 / 刷新率 / 电源计划）。入档但不进指纹 ID——
+    它们是"管控项"，由自检检查是否符合要求，而不是硬件身份。"""
+    import ctypes
+    from ctypes import wintypes
+
+    env: dict = {"displays": [], "power_plan": ""}
+    try:
+        r = subprocess.run(["powercfg", "/getactivescheme"], capture_output=True, timeout=15)
+        env["power_plan"] = r.stdout.decode("mbcs", "replace").strip().split(":", 1)[-1].strip()
+    except Exception:
+        pass
+    try:
+        user32 = ctypes.windll.user32
+        shcore = ctypes.windll.shcore
+        try:
+            shcore.SetProcessDpiAwareness(2)   # 未感知 DPI 的进程拿到的恒为 96（100%）
+        except Exception:
+            pass
+
+        class DEVMODEW(ctypes.Structure):
+            _fields_ = [("dmDeviceName", wintypes.WCHAR * 32), ("dmSpecVersion", wintypes.WORD),
+                        ("dmDriverVersion", wintypes.WORD), ("dmSize", wintypes.WORD),
+                        ("dmDriverExtra", wintypes.WORD), ("dmFields", wintypes.DWORD),
+                        ("_pos", ctypes.c_byte * 16), ("dmColor", ctypes.c_short), ("dmDuplex", ctypes.c_short),
+                        ("dmYResolution", ctypes.c_short), ("dmTTOption", ctypes.c_short),
+                        ("dmCollate", ctypes.c_short), ("dmFormName", wintypes.WCHAR * 32),
+                        ("dmLogPixels", wintypes.WORD), ("dmBitsPerPel", wintypes.DWORD),
+                        ("dmPelsWidth", wintypes.DWORD), ("dmPelsHeight", wintypes.DWORD),
+                        ("dmDisplayFlags", wintypes.DWORD), ("dmDisplayFrequency", wintypes.DWORD),
+                        ("_tail", ctypes.c_byte * 32)]
+
+        class MONITORINFOEXW(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                        ("dwFlags", wintypes.DWORD), ("szDevice", wintypes.WCHAR * 32)]
+
+        MONITORENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC,
+                                             ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+        def cb(hmon, _hdc, _rc, _lp):
+            mi = MONITORINFOEXW()
+            mi.cbSize = ctypes.sizeof(MONITORINFOEXW)
+            user32.GetMonitorInfoW(hmon, ctypes.byref(mi))
+            dm = DEVMODEW()
+            dm.dmSize = ctypes.sizeof(DEVMODEW)
+            user32.EnumDisplaySettingsW(mi.szDevice, -1, ctypes.byref(dm))
+            dx, dy = ctypes.c_uint(), ctypes.c_uint()
+            scale = None
+            if shcore.GetDpiForMonitor(hmon, 0, ctypes.byref(dx), ctypes.byref(dy)) == 0:
+                scale = round(dx.value * 100 / 96)
+            env["displays"].append({"device": mi.szDevice, "width": dm.dmPelsWidth, "height": dm.dmPelsHeight,
+                                    "refresh_hz": dm.dmDisplayFrequency, "scale_pct": scale,
+                                    "primary": bool(mi.dwFlags & 1)})
+            return 1
+
+        user32.EnumDisplayMonitors(None, None, MONITORENUMPROC(cb), 0)
+    except Exception as e:
+        env["displays_error"] = str(e)[:120]
+    return env
