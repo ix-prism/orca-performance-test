@@ -108,16 +108,17 @@ def probe_presentmon(exe: str, seconds: float = 2.0) -> tuple[bool, str]:
                                stderr=f, timeout=seconds + 30)
         took = time.perf_counter() - t0
         if r.returncode != 0:
+            # 无 ETW 权限时 2.x 立即以非零码退出（实测 X99 非提升：退出码 6、0.1s）
             return False, f"试采退出码 {r.returncode}（耗时 {took:.1f}s）"
-        if not out.exists():
-            return False, "试采未生成 CSV"
+        if not out.exists() or out.stat().st_size == 0:
+            # 退出码 0 = 采样会话建立成功；空闲桌面上没有任何应用出帧时 PresentMon 不写文件，
+            # 这不是失败（X99 实测：提升权限、桌面静止 → 无 CSV）。帧数据由 S7 采被测进程时验证。
+            return True, f"采样权限正常（{took:.1f}s 按时退出）；试采窗口内无应用出帧（空闲桌面属正常）"
         lines = out.read_text(encoding="utf-8-sig", errors="replace").splitlines()
         header = lines[0] if lines else ""
         if "QPCTime" not in header and "qpc" not in header.lower():
             return False, f"CSV 缺少 QPC 时间列（表头: {header[:80]}）"
-        if len(lines) < 2:
-            return False, "试采 0 帧（无前台渲染？采样窗口内没有任何 Present）"
-        return True, f"试采 {seconds:g}s 得 {len(lines) - 1} 帧、{took:.1f}s 退出、含 QPC 列"
+        return True, f"试采 {seconds:g}s 得 {max(0, len(lines) - 1)} 帧、{took:.1f}s 退出、含 QPC 列"
     except subprocess.TimeoutExpired:
         return False, "试采未按时退出（2.x 需 --terminate_after_timed）"
     finally:
