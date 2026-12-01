@@ -63,3 +63,11 @@ def test_ab_compare_within_noise_and_regression():
     assert same["verdict"] == "within_noise" and same["ranges_overlap"]
     worse = frames.ab_compare([5.0, 5.01, 4.99, 5.0], [6.0, 6.02, 5.98, 6.0])
     assert worse["verdict"] == "slower_with_trace" and worse["delta_median_pct"] == 20.0
+
+
+def test_over_budget_tolerates_on_time_frames():
+    # 60Hz：准点帧在 16.667ms 两侧抖动，不应判为超预算；真正掉帧（33ms）才算
+    vals = [16.66, 16.68, 16.67, 16.69, 16.65] * 19 + [33.3] * 5
+    s = frames.frame_stats(vals, 60)
+    assert s["over_budget_pct"] == 5.0
+    assert s["over_budget_pct_strict"] > 40

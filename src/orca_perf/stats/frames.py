@@ -5,7 +5,8 @@
   含 GPU/驱动排队与 DWM 合成，是用户感知的帧时间，规范的"帧时间 p95"取这一项。
 - canvas_trace：GLCanvas3D::render() 的 CPU 时间（render 入口→SwapBuffers 前）与 swap 等待
   （SwapBuffers 本身，开 vsync 时会阻塞到垂直同步）分开列出，用于解释 p95 慢在哪里。
-- 超预算阈值 = 1000 / 刷新率 ms（按窗口所在显示器实际刷新率计算）。
+- 超预算阈值 = 1000 / 刷新率 ms（按窗口所在显示器实际刷新率计算），带 5% 容差（准点帧不算超预算，
+  严格口径另列 over_budget_pct_strict）。
 - 多轮聚合：每轮先算各自 p95，再取各轮 p95 的中位数；不要把所有帧混成一个池。
 """
 from __future__ import annotations
@@ -21,7 +22,13 @@ def _pct(sorted_vals: list[float], q: float) -> float:
     return sorted_vals[min(len(sorted_vals) - 1, int(len(sorted_vals) * q))]
 
 
-def frame_stats(values_ms: list[float], refresh_hz: float | None) -> dict:
+# 超预算判定容差：恰按刷新周期出的帧在测量上会落在 budget 两侧（X99 60Hz 实测帧间隔
+# p50 16.682ms vs 预算 16.667ms，严格比较判出 50% "超预算"，实为准点帧）。默认 5%。
+BUDGET_TOLERANCE = 0.05
+
+
+def frame_stats(values_ms: list[float], refresh_hz: float | None,
+                tolerance: float = BUDGET_TOLERANCE) -> dict:
     vals = sorted(v for v in values_ms if v > 0)
     out = {"frames": len(vals)}
     if not vals:
@@ -34,8 +41,12 @@ def frame_stats(values_ms: list[float], refresh_hz: float | None) -> dict:
     })
     if refresh_hz:
         budget = 1000.0 / refresh_hz
+        limit = budget * (1.0 + tolerance)
         out["budget_ms"] = round(budget, 3)
-        out["over_budget_pct"] = round(100.0 * sum(1 for v in vals if v > budget) / len(vals), 2)
+        out["budget_tolerance"] = tolerance
+        # 主口径：超过 预算×(1+容差) 的帧占比（准点帧不计）；严格口径另列备查
+        out["over_budget_pct"] = round(100.0 * sum(1 for v in vals if v > limit) / len(vals), 2)
+        out["over_budget_pct_strict"] = round(100.0 * sum(1 for v in vals if v > budget) / len(vals), 2)
     return out
 
 
