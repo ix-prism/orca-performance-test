@@ -485,14 +485,9 @@ def load_model(pid: int, model_path: Path, via: str = "import",
     if dlg is None:
         raise TimeoutError_(f"文件对话框未出现（{dialog_kw}，快捷键重试 3 次）")
 
-    def _w(c):
-        r = c.rectangle()
-        return r.right - r.left
-    edits = [c for c in dlg.descendants()
-             if c.friendly_class_name() == "Edit" and _w(c) > 500]
-    if not edits:
+    name_edit = _filename_edit(dlg)
+    if name_edit is None:
         raise RuntimeError("文件对话框中未找到文件名输入框")
-    name_edit = max(edits, key=_w)
     name_edit.set_edit_text(str(model_path))
     open_btn = next((c for c in dlg.descendants()
                      if c.friendly_class_name() == "Button"
@@ -547,6 +542,39 @@ def load_model(pid: int, model_path: Path, via: str = "import",
             "step_dialog_ms": step_dialog_ms,
             "project_dialogs": project_dialogs,
             "title_before": title_before, "title_after": _main_window_title(conn)}
+
+
+def _filename_edit(dlg, min_top: int | None = None):
+    """通用文件对话框的文件名输入框：可见的 Edit（排除搜索框等其他类），优先控件 ID 1148
+    （文件名组合框 cmb13），其次父控件为 ComboBox，再取最宽。
+
+    不用固定像素阈值：X99（对话框仅 1128px 宽）上文件名框只有 449px，旧规则 >500px 找不到；
+    同一对话框里还有不可见的 Edit（403px），必须按可见性排除。
+    min_top：只取该纵坐标以下的控件（另存对话框把文件名框放在下半部）。
+    """
+    cands = []
+    for c in dlg.descendants():
+        try:
+            if c.class_name() != "Edit" or not c.is_visible():
+                continue
+            r = c.rectangle()
+            if min_top is not None and r.top <= min_top:
+                continue
+            try:
+                in_combo = c.parent().class_name() == "ComboBox"
+            except Exception:
+                in_combo = False
+            try:
+                std_id = c.control_id() == 1148      # 通用对话框文件名组合框 cmb13（本机/X99 实测均为 1148）
+            except Exception:
+                std_id = False
+            cands.append((std_id, in_combo, r.right - r.left, c))
+        except Exception:
+            continue
+    if not cands:
+        return None
+    cands.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+    return cands[0][3]
 
 
 def _find_win32_ctrl(main_w, text: str):
@@ -804,16 +832,9 @@ def trigger_export(pid: int, unique_out_path: Path,
         except Exception:
             continue
 
-    def _w(c):
-        r = c.rectangle()
-        return r.right - r.left
-    min_edit_w = max(200, int((dr.right - dr.left) * 0.3))
-    edits = [c for c in dlg.descendants()
-             if c.friendly_class_name() == "Edit" and _w(c) > min_edit_w
-             and c.rectangle().top > mid_y]
-    if not edits:
+    name_edit = _filename_edit(dlg, min_top=mid_y)
+    if name_edit is None:
         raise RuntimeError("另存对话框中未找到文件名输入框")
-    name_edit = max(edits, key=_w)
     name_edit.set_edit_text(str(unique_out_path))
     save_btn = next((c for c in dlg.descendants()
                      if c.friendly_class_name() == "Button"
