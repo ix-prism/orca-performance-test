@@ -187,6 +187,28 @@ def input_desktop_name() -> str | None:
         user32.CloseDesktop(wintypes.HANDLE(h))
 
 
+def wait_unlocked(max_wait_s: float, poll_s: float = 15.0, log=print) -> bool:
+    """等输入桌面回到 Default（解锁）。返回是否已解锁；超时返回 False。
+
+    批量采样中途锁屏（X99 实测：GameViewer 断开 / 手动锁屏）时，与其让剩余轮次全部判
+    "自检未通过"，不如暂停等待解锁，超时再整批中止。"""
+    import time as _t
+    deadline = _t.monotonic() + max_wait_s
+    warned = False
+    while True:
+        desk = input_desktop_name()
+        if desk is not None and desk.lower() == "default":
+            if warned:
+                log("[lock] 已解锁，继续")
+            return True
+        if _t.monotonic() >= deadline:
+            return False
+        if not warned:
+            log(f"[lock] 输入桌面为 {desk or '不可访问'}（锁屏），暂停等待解锁，最长 {max_wait_s / 60:.0f} 分钟…")
+            warned = True
+        _t.sleep(poll_s)
+
+
 def _window_owner(x: int, y: int) -> tuple[int, str, str]:
     """(pid, 顶层窗口类名, 标题) —— 屏幕点 (x,y) 下实际接收鼠标的窗口。"""
     user32.WindowFromPoint.restype = wintypes.HWND

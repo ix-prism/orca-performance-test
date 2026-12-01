@@ -159,7 +159,14 @@ def cmd_suite(args) -> int:
     else:
         plan = [(n, p, i) for (n, p) in items for i in range(args.repeat)]
     durations_by: dict[str, list[float]] = {}
+    from orca_perf.driver.input_drive import wait_unlocked
+    lock_wait_s = float(getattr(args, "lock_wait_min", 60)) * 60
+    aborted = ""
     for name, path, i in plan:
+        if not wait_unlocked(lock_wait_s, log=lambda m: print(m, flush=True)):
+            aborted = f"桌面锁定超过 {lock_wait_s / 60:.0f} 分钟，整批中止（剩余轮次未执行）"
+            print(f"  [lock] {aborted}", flush=True)
+            break
         durations = durations_by.setdefault(name, [])
         if scen == "S1":
             o = eng.run_s1(cache, with_file=path,
@@ -211,7 +218,8 @@ def cmd_suite(args) -> int:
         if durations:
             results[name] = durations
 
-    report: dict = {"scenario": scen, "repeat": args.repeat, "order": getattr(args, "order", "sequential"),
+    report: dict = {"scenario": scen, "repeat": args.repeat, "aborted": aborted,
+                    "order": getattr(args, "order", "sequential"),
                     "order_seed": seed, "samples": [n for n, _ in items], "run_ids": run_ids, "summary": {}}
     print("=== 汇总（n / 中位数 / P90 / CV）===")
     for name, vals in results.items():
@@ -226,7 +234,7 @@ def cmd_suite(args) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(_json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"汇总已保存: {out}")
-    ok_all = all(len(v) >= 1 for v in results.values()) and len(results) == len(items)
+    ok_all = (not aborted) and all(len(v) >= 1 for v in results.values()) and len(results) == len(items)
     return 0 if ok_all else 1
 
 
@@ -362,6 +370,11 @@ def cmd_fps_suite(args) -> int:
             order = variants if i % 2 == 0 else list(reversed(variants))
             for trace_on in order:
                 k += 1
+                from orca_perf.driver.input_drive import wait_unlocked
+                if not wait_unlocked(float(getattr(args, "lock_wait_min", 60)) * 60,
+                                     log=lambda m: print(m, flush=True)):
+                    print("  [lock] 桌面锁定超时，fps-suite 中止", flush=True)
+                    return 1
                 params = {"op": op, "seconds": args.seconds, "hz": args.hz, "perf_trace": trace_on,
                           "min_free_mem_gb": args.min_free_gb, "frame_source": args.frame_source}
                 if model:
@@ -749,6 +762,8 @@ def main(argv=None) -> int:
     suite.add_argument("--min-free-gb", type=float, default=8.0)
     suite.add_argument("--device", default="")
     suite.add_argument("--operator", default="")
+    suite.add_argument("--lock-wait-min", type=float, default=60,
+                       help="每轮前若锁屏则暂停等待解锁的最长分钟数，超时整批中止")
     suite.add_argument("--exe", default=None, help="覆盖 settings.yaml 的被测 exe（测已构建包 / 发布包）")
     suite.add_argument("--order", choices=["interleaved", "sequential"], default="interleaved",
                        help="interleaved：每轮内样本顺序随机、轮间交错（抵消状态漂移，方案 6.1）")
@@ -794,6 +809,7 @@ def main(argv=None) -> int:
     fs.add_argument("--ab-trace", action="store_true", help="trace 关/开交替执行并对比 p95（打点开销）")
     fs.add_argument("--frame-source", choices=["auto", "presentmon", "etw"], default="auto",
                     help="规范帧源：auto=PresentMon 有帧用它，缺失/未归因时用 ETW Present 间隔；基线须同源")
+    fs.add_argument("--lock-wait-min", type=float, default=60)
     fs.add_argument("--exe", default=None, help="覆盖 settings.yaml 的被测 exe")
     fs.add_argument("--gap", type=float, default=2.0)
     fs.add_argument("--min-free-gb", type=float, default=8.0)

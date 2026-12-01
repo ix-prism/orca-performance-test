@@ -144,10 +144,11 @@ def prepare_run_copy(golden_dir: Path, runs_root: Path) -> Path:
     runs_root.mkdir(parents=True, exist_ok=True)
     dst = runs_root / f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
     shutil.copytree(golden_dir, dst, ignore=shutil.ignore_patterns("golden.json"))
-    copies = sorted((p for p in runs_root.iterdir() if p.is_dir()), key=lambda p: p.name)
-    for old in copies[:-KEEP_RUN_COPIES]:
-        if old != dst:
-            shutil.rmtree(old, ignore_errors=True)
+    # 同一秒内创建的副本名只差随机后缀，按名字排序不代表新旧：按 mtime 排旧副本，本次副本固定排最后
+    others = sorted((p for p in runs_root.iterdir() if p.is_dir() and p != dst),
+                    key=lambda p: (p.stat().st_mtime_ns, p.name))
+    for old in (others + [dst])[:-KEEP_RUN_COPIES]:
+        shutil.rmtree(old, ignore_errors=True)
     return dst
 
 
