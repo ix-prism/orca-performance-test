@@ -1,11 +1,8 @@
 """S3 切片速度场景 —— Ctrl+R（切片单盘）+ OCR 完成判据（方案 5.4）。
 
-四要素：start = Ctrl+R 触发时刻；end = 右侧"走线类型"统计面板出现
-（完成后自动切预览页，面板出现即完成，OCR 精度 +84ms 级）；
-成功证据 = 面板可见（"走线类型"文本）；超时 = 1800s（yaml）。
-
-状态型双终点（结果可导出/预览可交互）需 UIA 状态读取，接入后替换——
-当前实现以实测可判定信号为准并在 metrics 中记录所用证据。
+四要素：start = 点「切片单盘」时刻（窗口消息，不依赖前台）；end = 工具栏主按钮
+（「打印 / 导出G-code文件」）变为可用且「切片单盘」变为禁用（HWND 50ms 轮询，零 OCR）；
+切片未启动自动重点一次（记 slice_retried）；错误弹窗早停；超时 = 1800s（yaml）。
 """
 from __future__ import annotations
 
@@ -26,16 +23,17 @@ class S3Slice(Scenario):
         pid = int(ctx.params["pid"])
         with sampling_window(ctx, pid, settle_s=0.0):  # 1Hz 采样；退出时（计时已结束）汇总
             try:
-                t_start = dapp.trigger_slice(pid)          # 四要素 start（纯 Win32 点击「切片单盘」，回退 Ctrl+R）
+                r = dapp.slice_plate(pid, timeout_s=fe.timeout_s)   # 点「切片单盘」→ 主按钮可用（控件状态机）
+                t_start, t_end = r["t_start"], r["t_end"]
                 store.append_event(TimingEvent("start", t_start, time.time(), detail="win32_slice_btn"))
-                t_end = dapp.wait_slice_done(timeout_s=fe.timeout_s, pid=pid)
-                store.append_event(TimingEvent("end", t_end, time.time(),
-                                               detail="win32_print_btn_enabled"))
+                store.append_event(TimingEvent("end", t_end, time.time(), detail=r["evidence"]))
                 duration_ms = (t_end - t_start) * 1000
                 metrics = {
                     "process_preset": (ctx.params.get("prep") or {}).get("process") or "",
-                    "end_evidence": "win32_print_btn_enabled",
-                    "precision_note": "优先纯 Win32 句柄 IsWindowEnabled 50ms 轮询，找不到控件时回退 OCR",
+                    "end_evidence": r["evidence"],
+                    "slice_retried": r["retried"],
+                    "slice_dialogs": r["dialogs"],
+                    "precision_note": "纯 Win32 句柄 IsWindowEnabled 50ms 轮询（零 OCR）",
                 }
                 if ctx.params.get("effective_prep"):
                     metrics["effective_prep"] = ctx.params["effective_prep"]

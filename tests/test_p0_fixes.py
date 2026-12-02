@@ -117,8 +117,8 @@ def test_s4_export_records_process_preset_from_prep(monkeypatch, tmp_path):
 
     out_dir = tmp_path / "out"
     monkeypatch.setattr(
-        s4_export.dapp, "trigger_export",
-        lambda pid, out_path, timeout_s=60: {"t_start": 10.0},
+        s4_export.dapp, "export_gcode",
+        lambda pid, out_path, timeout_s=60: {"t_start": 10.0, "channel": "win32_split_button"},
     )
     monkeypatch.setattr(
         s4_export.signals, "wait_file_write_complete",

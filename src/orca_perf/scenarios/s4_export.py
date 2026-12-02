@@ -33,9 +33,9 @@ class S4Export(Scenario):
         unique_path = out_dir / f"{sample}_{time.strftime('%H%M%S')}_{store.run_id[-6:]}.gcode"
         with sampling_window(ctx, pid, settle_s=0.0):  # 1Hz 采样；退出时（计时已结束）汇总
             try:
-                r = dapp.trigger_export(pid, unique_path, timeout_s=fe.timeout_s)
+                r = dapp.export_gcode(pid, unique_path, timeout_s=fe.timeout_s)
                 store.append_event(TimingEvent("start", r["t_start"], time.time(),
-                                               detail=f"export_dropdown out={unique_path.name}"))
+                                               detail=f"{r['channel']} out={unique_path.name}"))
                 t_end = signals.wait_file_write_complete(unique_path, timeout_s=fe.timeout_s)
                 store.append_event(TimingEvent("end", t_end, time.time(),
                                                detail="unique_path_write_complete"))

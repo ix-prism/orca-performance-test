@@ -442,106 +442,126 @@ def _handle_project_dialogs(conn, handled: list[str]) -> None:
             continue
 
 
+def _proc_alive(pid: int):
+    def alive() -> bool:
+        try:
+            p = psutil.Process(pid)
+            return p.is_running() and p.status() != psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return False
+    return alive
+
+
 def load_model(pid: int, model_path: Path, via: str = "import",
                progress_words: list[str] | None = None,
                grace_s: float | None = None,
                timeout_s: int = 600) -> dict:
-    """S2：加载模型。via=import（Ctrl+I）| open_project（Ctrl+O，3MF）。
+    """S2：加载模型。via=open_project（3MF 工程）| import（STL / STEP / 裸 3MF，Ctrl+I）。
 
-    四要素：start = 点击"打开(O)"时刻；end = 进度弹窗"载入中/加载文件"消失
-    （OCR，精度 ±0.25s）；无进度弹窗时以标题变化或 grace 兜底，证据类型入返回值。
-    STEP 导入的网格化参数框在该窗口内自动确认并记 step_param_dialog；
-    打开项目时的配置迁移/自定义预设确认框自动处理并记 project_dialogs。
-    open_project 的 grace 取 90s：大项目加载 + 两个确认框会超过导入的 12s。
+    终点统一走 win32gui 的控件状态机（零 OCR）：进度窗（标题含 载入/加载）消失或窗口标题变为
+    新文件名，且「切片单盘」可见、无阻塞弹窗；错误类弹窗早停。
+    - open_project：顶栏「文件」菜单打开（PostMessage，不依赖前台），四要素 start = 点「打开」；
+      配置迁移 / 自定义预设等确认框在窗口内自动处理（记 project_dialogs），
+      计时结束后 2.5s 窗口外等待项目预设异步落地，再读实际打印机 / 工艺；
+    - import：Ctrl+I 打开「选择一个或多个文件」；STEP 网格化参数框自动确认（记 step_dialog_ms）。
+    progress_words / grace_s 为旧 OCR 实现的参数，保留签名兼容，不再使用。
     """
     import time as _t
     import pywinauto.keyboard as kb
 
-    if grace_s is None:
-        grace_s = 90.0 if via == "open_project" else 12.0
+    from orca_perf.driver import win32gui as g
 
-    from orca_perf.config import get_settings
-    from orca_perf.driver import ocr
-
-    words = progress_words or get_settings().ui["ocr"]["words"]["load_progress"]
     model_path = Path(model_path).resolve()   # 相对路径会在文件对话框中按错误目录解析
-    shortcut = "^i" if via == "import" else "^o"
-    dialog_kw = "选择一个或多个文件" if via == "import" else "选择一个文件"
-
+    if via == "import":
+        from orca_perf.core.project_norm import project_printer
+        if project_printer(model_path):
+            via = "open_project"              # 带工程配置的 3MF 走「打开项目」（Ctrl+I 只导几何、口径不同）
     conn = _connect(pid)
-    main = _focus_main(conn)
-    _t.sleep(0.3)
-    title_before = _main_window_title(conn)
-
-    # 快捷键重试：同进程脚本内连续启停实例时，首次按键可能落在已退出的旧焦点上
-    dlg = None
-    for attempt in range(3):
-        _focus_main(conn)
-        _t.sleep(0.2)
-        kb.send_keys(shortcut)
-        dlg = _dialog_by_title(conn, dialog_kw, timeout_s=8)
-        if dlg is not None:
-            break
-    if dlg is None:
-        raise TimeoutError_(f"文件对话框未出现（{dialog_kw}，快捷键重试 3 次）")
-
-    name_edit = _filename_edit(dlg)
-    if name_edit is None:
-        raise RuntimeError("文件对话框中未找到文件名输入框")
-    name_edit.set_edit_text(str(model_path))
-    open_btn = next((c for c in dlg.descendants()
-                     if c.friendly_class_name() == "Button"
-                     and "打开" in (c.window_text() or "")), None)
-    if open_btn is None:
-        raise RuntimeError("文件对话框中未找到'打开'按钮")
-
-    t_start = _t.perf_counter()          # 四要素 start：触发加载
-    open_btn.click_input()
-
-    step_dialog = False
-    step_dialog_ms = None
-    if model_path.suffix.lower() in (".step", ".stp"):
-        _t0 = _t.perf_counter()
-        state = confirm_step_import_dialog(conn, timeout_s=4.0)
-        step_dialog_ms = round((_t.perf_counter() - _t0) * 1000, 1)
-        if state == "stuck":
-            raise RuntimeError(
-                "STEP 导入参数框出现但未能关闭（自绘「确认」按钮点击失效）——"
-                "本轮作废；可在 Orca 设置关闭 enable_step_mesh_setting 后重试")
-        step_dialog = state == "confirmed"
-
-    evidence = ""
-    t_end = None
-    project_dialogs: list[str] = []
-    deadline = t_start + grace_s
-    seen_progress = False
-    while _t.perf_counter() < deadline:
-        # 项目确认弹窗先把键处理掉（否则进度窗/标题永远不会变化）
+    main_w = g.find_main_window(conn) or _main_window(conn)
+    alive = _proc_alive(pid)
+    try:
         if via == "open_project":
-            _handle_project_dialogs(conn, project_dialogs)
-        if not seen_progress:
-            try:
-                ocr.wait_appear(words, timeout_s=2.0, poll_s=0.2)
-                seen_progress = True
-                t_end = ocr.wait_disappear(words, timeout_s=timeout_s, poll_s=0.2).t_detected
-                evidence = "ocr_progress_gone"
+            r = g.open_project(conn, main_w, pid, model_path, timeout_s, alive)
+            r.update({"step_param_dialog": False, "step_dialog_ms": None})
+            return r
+
+        _focus_main(conn)
+        _t.sleep(0.3)
+        title_before = main_w.window_text() or ""
+        dlg = None
+        for _ in range(3):                    # 首次按键可能落在已退出旧实例的焦点上
+            _focus_main(conn)
+            _t.sleep(0.2)
+            kb.send_keys("^i")
+            dlg = _dialog_by_title(conn, "选择一个或多个文件", timeout_s=8)
+            if dlg is not None:
                 break
-            except TimeoutError_:
-                pass
-        if via == "open_project" and _main_window_title(conn) != title_before:
-            t_end = _t.perf_counter()
-            evidence = "title_changed"
-            break
-        _t.sleep(0.2)
-    if t_end is None:
-        t_end = _t.perf_counter()
-        evidence = "grace_timeout(无进度弹窗观测)"
-    return {"t_start": t_start, "t_end": t_end,
-            "evidence": evidence, "progress_seen": seen_progress,
-            "step_param_dialog": step_dialog,
-            "step_dialog_ms": step_dialog_ms,
-            "project_dialogs": project_dialogs,
-            "title_before": title_before, "title_after": _main_window_title(conn)}
+        if dlg is None:
+            raise TimeoutError_("文件对话框未出现（选择一个或多个文件，快捷键重试 3 次）")
+        t_start = g.fill_and_open(dlg, model_path)
+        step_dialog, step_dialog_ms = False, None
+        if model_path.suffix.lower() in (".step", ".stp"):
+            _t0 = _t.perf_counter()
+            state = confirm_step_import_dialog(conn, timeout_s=4.0)
+            step_dialog_ms = round((_t.perf_counter() - _t0) * 1000, 1)
+            if state == "stuck":
+                raise RuntimeError(
+                    "STEP 导入参数框出现但未能关闭（自绘「确认」按钮点击失效）——"
+                    "本轮作废；可在 Orca 设置关闭 enable_step_mesh_setting 后重试")
+            step_dialog = state == "confirmed"
+        dialogs: list[str] = []
+        w = g.wait_load_done(conn, main_w, alive, t_start, title_before, timeout_s, dialogs, require_title=False)
+        return {"t_start": t_start, "t_end": w["t_end"], "evidence": w["evidence"],
+                "progress_seen": w["progress_seen"], "step_param_dialog": step_dialog,
+                "step_dialog_ms": step_dialog_ms, "project_dialogs": dialogs,
+                "title_before": title_before, "title_after": main_w.window_text() or ""}
+    except g.GuiStepError as e:
+        raise RuntimeError(f"[{e.stage}] {e}") from e
+
+
+def prepare_for_slice(pid: int, src: Path, work_dir: Path, exe_path: str, timeout_s: int = 600) -> dict:
+    """S3/S4 预置（计时窗口外）：按工程机型选输入（原生 Snapmaker 原样；第三方 U1 标准化副本），
+    打开 / 导入后核对实际打印机必须是 Snapmaker U1。返回 prep（写进 metrics.effective_prep）。
+
+    取代旧 ensure_printer 的下拉切换：X99 150% 缩放下工艺下拉弹层出不来；原生工程的工艺本就
+    固定在工程文件里（sha256 锁定），不再强行改成 0.20mm Standard。"""
+    from orca_perf.core.project_norm import slice_input
+
+    path, mode, src_printer = slice_input(Path(src), Path(work_dir), exe_path)
+    via = "open_project" if path.suffix.lower() == ".3mf" and src_printer else "import"
+    r = load_model(pid, path, via=via, timeout_s=timeout_s)
+    from orca_perf.driver import win32gui as g
+    conn = _connect(pid)
+    printer, process = g.read_effective_presets(g.find_main_window(conn) or _main_window(conn))
+    prep = {"config_mode": mode, "source_printer": src_printer, "printer": printer, "process": process,
+            "via": via, "input": str(path), "dialogs": r.get("project_dialogs", []),
+            "changed": mode != "native"}
+    if not printer.startswith("Snapmaker U1"):
+        raise RuntimeError(f"预置后打印机不是 Snapmaker U1（{printer!r}，config_mode={mode}）——本轮作废")
+    return prep
+
+
+def slice_plate(pid: int, timeout_s: int = 1800) -> dict:
+    """S3：「切片单盘」+ 控件状态机终点（win32gui.slice_plate）。返回 {t_start, t_end, evidence, retried, dialogs}。"""
+    from orca_perf.driver import win32gui as g
+    conn = _connect(pid)
+    main_w = g.find_main_window(conn) or _main_window(conn)
+    try:
+        return g.slice_plate(conn, main_w, timeout_s, _proc_alive(pid))
+    except g.GuiStepError as e:
+        raise RuntimeError(f"[{e.stage}] {e}") from e
+
+
+def export_gcode(pid: int, unique_out_path: Path, timeout_s: float = 60) -> dict:
+    """S4：工具栏 split button 切到「导出G-code文件」→ 另存为 → 点「保存」（win32gui.export_gcode）。
+    返回 {t_start, save_type, channel}；写盘完成由调用方判定。"""
+    from orca_perf.driver import win32gui as g
+    conn = _connect(pid)
+    main_w = g.find_main_window(conn) or _main_window(conn)
+    try:
+        return g.export_gcode(conn, main_w, Path(unique_out_path), dialog_timeout_s=min(float(timeout_s), 30.0))
+    except g.GuiStepError as e:
+        raise RuntimeError(f"[{e.stage}] {e}") from e
 
 
 def _filename_edit(dlg, min_top: int | None = None):

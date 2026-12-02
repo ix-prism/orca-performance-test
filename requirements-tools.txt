@@ -1,3 +1,4 @@
 # 可选工具依赖（不参与测量）
 gmsh==4.15.2        # 样本生成：M8 STEP（OpenCASCADE 内核，仅 scripts/gen_step_m8.py 需要）
+numpy==2.5.5        # scripts/gen_primitives.py（Orca 基本体复刻）
 # 飞书同步走本机 lark-cli（Node），无需 lark-oapi；见 config/feishu.yaml

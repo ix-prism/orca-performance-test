@@ -58,52 +58,10 @@ from run_export_cli import (  # noqa: E402
     make_u1_normalized_3mf,
 )
 
-u32 = ctypes.WinDLL("user32", use_last_error=True)
-gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
-k32 = ctypes.windll.kernel32
-u32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
-u32.PostMessageW.restype = wt.BOOL
-u32.SendMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
-u32.SendMessageW.restype = wt.LPARAM
-u32.IsWindow.argtypes = [wt.HWND]
-u32.IsWindow.restype = wt.BOOL
-u32.IsWindowEnabled.argtypes = [wt.HWND]
-u32.IsWindowEnabled.restype = wt.BOOL
-u32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
-u32.GetWindowRect.restype = wt.BOOL
-u32.GetWindowDC.argtypes = [wt.HWND]
-u32.GetWindowDC.restype = wt.HDC
-u32.ReleaseDC.argtypes = [wt.HWND, wt.HDC]
-u32.ReleaseDC.restype = ctypes.c_int
-u32.PrintWindow.argtypes = [wt.HWND, wt.HDC, wt.UINT]
-u32.PrintWindow.restype = wt.BOOL
-u32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
-u32.GetWindowThreadProcessId.restype = wt.DWORD
-u32.FindWindowW.argtypes = [wt.LPCWSTR, wt.LPCWSTR]
-u32.FindWindowW.restype = wt.HWND
+# 纯 Win32 GUI 驱动与引擎共用一份实现（orca_perf.driver.win32gui）
+from orca_perf.driver import win32gui as g  # noqa: E402
 
-gdi32.CreateCompatibleDC.argtypes = [wt.HDC]
-gdi32.CreateCompatibleDC.restype = wt.HDC
-gdi32.CreateCompatibleBitmap.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int]
-gdi32.CreateCompatibleBitmap.restype = wt.HBITMAP
-gdi32.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
-gdi32.SelectObject.restype = wt.HGDIOBJ
-gdi32.DeleteObject.argtypes = [wt.HGDIOBJ]
-gdi32.DeleteObject.restype = wt.BOOL
-gdi32.DeleteDC.argtypes = [wt.HDC]
-gdi32.DeleteDC.restype = wt.BOOL
-gdi32.GetDIBits.argtypes = [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, wt.LPVOID, ctypes.c_void_p, wt.UINT]
-gdi32.GetDIBits.restype = ctypes.c_int
-
-WM_MOUSEMOVE = 0x0200
-WM_LBUTTONDOWN = 0x0201
-WM_LBUTTONUP = 0x0202
-WM_KEYDOWN = 0x0100
-WM_CANCELMODE = 0x001F
-MK_LBUTTON = 0x0001
-VK_RETURN = 0x0D
-VK_ESCAPE = 0x1B
-VK_DOWN = 0x28
+u32 = g.u32
 
 GUI_CSV_FIELDS = [
     "id",
@@ -147,48 +105,6 @@ GUI_CSV_FIELDS = [
     "reason",
 ]
 
-_ERROR_KEYWORDS = (
-    "couldn't be read",
-    "because it's empty",
-    "unable to",
-    "cannot ",
-    "corrupt",
-    "not valid",
-    "unsupported",
-    "failed to",
-    "fatal",
-    "out of memory",
-    "无法读取",
-    "无法打开",
-    "无法加载",
-    "加载失败",
-    "读取失败",
-    "切片失败",
-    "导出失败",
-    "文件已损坏",
-    "为空",
-    "内存不足",
-    "异常",
-    "错误",
-)
-
-
-class _BITMAPINFOHEADER(ctypes.Structure):
-    _fields_ = [
-        ("biSize", wt.DWORD),
-        ("biWidth", wt.LONG),
-        ("biHeight", wt.LONG),
-        ("biPlanes", wt.WORD),
-        ("biBitCount", wt.WORD),
-        ("biCompression", wt.DWORD),
-        ("biSizeImage", wt.DWORD),
-        ("biXPelsPerMeter", wt.LONG),
-        ("biYPelsPerMeter", wt.LONG),
-        ("biClrUsed", wt.DWORD),
-        ("biClrImportant", wt.DWORD),
-    ]
-
-
 def is_isolated_desktop() -> bool:
     return int(u32.GetForegroundWindow()) == 0
 
@@ -203,260 +119,21 @@ def kill_all_orca(process_names: list[str] | None = None) -> None:
             continue
 
 
-def safe_windows(conn) -> list[Any]:
-    try:
-        return conn.windows()
-    except Exception:
-        return []
-
-
-def safe_descendants(w) -> list[Any]:
-    try:
-        return w.descendants()
-    except Exception:
-        return []
-
-
-def send_click(hwnd: int, x: int, y: int) -> None:
-    lp = ((y & 0xFFFF) << 16) | (x & 0xFFFF)
-    u32.SendMessageW(hwnd, WM_MOUSEMOVE, 0, lp)
-    time.sleep(0.03)
-    u32.SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lp)
-    time.sleep(0.05)
-    u32.SendMessageW(hwnd, WM_LBUTTONUP, 0, lp)
-
-
-def send_click_center(ctrl) -> None:
-    r = ctrl.rectangle()
-    cx = max(1, (r.right - r.left) // 2)
-    cy = max(1, (r.bottom - r.top) // 2)
-    send_click(ctrl.handle, cx, cy)
-
-
-def post_click(hwnd: int, x: int, y: int) -> None:
-    lp = ((y & 0xFFFF) << 16) | (x & 0xFFFF)
-    u32.PostMessageW(hwnd, WM_MOUSEMOVE, 0, lp)
-    time.sleep(0.03)
-    u32.PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lp)
-    time.sleep(0.05)
-    u32.PostMessageW(hwnd, WM_LBUTTONUP, 0, lp)
-
-
-def post_click_center(ctrl) -> None:
-    r = ctrl.rectangle()
-    cx = max(1, (r.right - r.left) // 2)
-    cy = max(1, (r.bottom - r.top) // 2)
-    post_click(ctrl.handle, cx, cy)
-
-
-def grab_hwnd(hwnd: int) -> Image.Image | None:
-    rect = wt.RECT()
-    if not u32.GetWindowRect(hwnd, ctypes.byref(rect)):
-        return None
-    w, h = rect.right - rect.left, rect.bottom - rect.top
-    if w <= 0 or h <= 0:
-        return None
-    hdc_win = u32.GetWindowDC(hwnd)
-    if not hdc_win:
-        return None
-    hdc_mem = gdi32.CreateCompatibleDC(hdc_win)
-    hbmp = gdi32.CreateCompatibleBitmap(hdc_win, w, h)
-    old = gdi32.SelectObject(hdc_mem, hbmp)
-    try:
-        u32.PrintWindow(hwnd, hdc_mem, 2)  # PW_RENDERFULLCONTENT
-        bmi = _BITMAPINFOHEADER(ctypes.sizeof(_BITMAPINFOHEADER), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
-        buf = ctypes.create_string_buffer(w * h * 4)
-        gdi32.GetDIBits(hdc_mem, hbmp, 0, h, buf, ctypes.byref(bmi), 0)
-        return Image.frombuffer("RGB", (w, h), buf, "raw", "BGRX", 0, 1).copy()
-    finally:
-        gdi32.SelectObject(hdc_mem, old)
-        gdi32.DeleteObject(hbmp)
-        gdi32.DeleteDC(hdc_mem)
-        u32.ReleaseDC(hwnd, hdc_win)
-
-
-def ocr_image(img: Image.Image) -> list[tuple[str, tuple[int, int, int, int]]]:
-    res = winocr.recognize_pil_sync(img.convert("RGB"), lang="zh-Hans-CN")
-    out: list[tuple[str, tuple[int, int, int, int]]] = []
-    for line in res.get("lines", []):
-        t = (line.get("text") or "").strip()
-        ws = [w for w in line.get("words", []) if w.get("text")]
-        if not t or not ws:
-            continue
-        rs = [w["bounding_rect"] for w in ws]
-        out.append(
-            (
-                t,
-                (
-                    int(min(r["x"] for r in rs)),
-                    int(min(r["y"] for r in rs)),
-                    int(max(r["x"] + r["width"] for r in rs)),
-                    int(max(r["y"] + r["height"] for r in rs)),
-                ),
-            )
-        )
-    return out
-
-
-def _read_dialog_body(w) -> str:
-    texts: list[str] = []
-    for c in safe_descendants(w):
-        try:
-            t = (c.window_text() or "").strip()
-            if t and t not in ("确定", "确认", "取消", "是", "否", "OK", "Cancel", "Yes", "No"):
-                texts.append(t)
-        except Exception:
-            continue
-    body = " | ".join(dict.fromkeys(texts))
-    if len(body) < 8:
-        try:
-            im = grab_hwnd(w.handle)
-            if im is not None:
-                ocr_lines = [t.strip() for t, _ in ocr_image(im) if t.strip()]
-                if ocr_lines:
-                    body = (body + " | " if body else "") + " ".join(ocr_lines)
-        except Exception:
-            pass
-    return body[:320]
-
-
-def _find_main_window(conn):
-    for w in safe_windows(conn):
-        try:
-            cls = w.class_name()
-            t = w.window_text() or ""
-            if cls == "wxWindowNR" and ("- Snapmaker Orca" in t or t.endswith("Snapmaker Orca")):
-                return w
-        except Exception:
-            continue
-    return None
-
-
-def _find_win32_ctrl(main_w, exact_text: str):
-    for c in safe_descendants(main_w):
-        try:
-            if (c.window_text() or "").strip() == exact_text:
-                return c
-        except Exception:
-            continue
-    return None
-
-
-def _find_action_and_opt(main_w):
-    action = None
-    for c in safe_descendants(main_w):
-        try:
-            t = (c.window_text() or "").strip()
-            if c.class_name() == "wxWindowNR" and t in ("打印", "导出G-code文件") and c.is_visible():
-                action = c
-                break
-        except Exception:
-            continue
-    if action is None:
-        return None, None
-    pr = action.rectangle()
-    opt = None
-    for c in safe_descendants(main_w):
-        try:
-            if c.handle == action.handle or c.class_name() != "wxWindowNR":
-                continue
-            r = c.rectangle()
-            if abs(r.top - pr.top) <= 6 and abs(r.bottom - pr.bottom) <= 6 and 0 <= (pr.left - r.right) <= 25:
-                opt = c
-                break
-        except Exception:
-            continue
-    return action, opt
-
-
-def _click_dialog_btn(dlg, accept_words: tuple[str, ...]) -> str | None:
-    for c in safe_descendants(dlg):
-        try:
-            txt = (c.window_text() or "").strip()
-            clean = txt.replace("(&Y)", "").replace("(&N)", "").replace("(&O)", "").strip()
-            if txt in accept_words or clean in accept_words:
-                try:
-                    c.click()
-                except Exception:
-                    post_click_center(c)
-                return txt
-        except Exception:
-            continue
-    return None
-
-
-def _scan_and_handle_dialogs(conn, dialogs_log: list[str], ignore_titles: tuple[str, ...] = ()) -> str | None:
-    """处理已知确认框，并在检测到错误/读取失败类弹窗时返回错误描述（早停）。"""
-    for w in safe_windows(conn):
-        try:
-            if not w.is_visible():
-                continue
-            title = (w.window_text() or "").strip()
-            cls = w.class_name()
-            if cls == "wxWindowNR" and ("- Snapmaker Orca" in title or title.endswith("Snapmaker Orca") or title in ("panel", "")):
-                continue
-            if any(ig in title for ig in ignore_titles):
-                continue
-            if "载入" in title or "加载" in title or "Loading" in title:
-                continue
-
-            if "恢复" in title:
-                clicked = _click_dialog_btn(w, ("否", "No", "不恢复"))
-                if clicked:
-                    dialogs_log.append(f"{title}->{clicked}")
-                continue
-            if "内存占用预警" in title or "Memory" in title:
-                clicked = _click_dialog_btn(
-                    w, ("继续", "继续切片", "忽略", "知道了", "确定", "确认", "OK", "Continue", "Ignore", "关闭")
-                )
-                if not clicked:
-                    try:
-                        w.close()
-                        clicked = "close()"
-                    except Exception:
-                        clicked = None
-                if clicked:
-                    dialogs_log.append(f"{title}->{clicked}")
-                continue
-            if "放弃或保留" in title or "Discard" in title:
-                clicked = _click_dialog_btn(w, ("放弃", "Discard", "否"))
-                if clicked:
-                    dialogs_log.append(f"{title}->{clicked}")
-                continue
-            if "自定义的预设" in title:
-                clicked = _click_dialog_btn(w, ("确认", "确定", "OK"))
-                if clicked:
-                    dialogs_log.append(f"{title}->{clicked}")
-                continue
-            if "Snapmaker Orca 信息" in title:
-                body = _read_dialog_body(w)
-                low = body.lower()
-                if any(kw in low for kw in _ERROR_KEYWORDS):
-                    _click_dialog_btn(w, ("确认", "确定", "OK", "是"))
-                    return f"{title}: {body}"
-                clicked = _click_dialog_btn(w, ("确认", "确定", "OK"))
-                if clicked:
-                    dialogs_log.append(f"{title}->{clicked}")
-                continue
-
-            # 其他未知模态弹窗（包括 #32770 错误提示 / wxMessageDialog）
-            body = _read_dialog_body(w)
-            low = (title + " " + body).lower()
-            if cls == "#32770" or any(kw in low for kw in _ERROR_KEYWORDS) or "错误" in title or "Error" in title:
-                # 排除文件对话框/后台静默空窗
-                if not title and not body:
-                    continue
-                if any(kw in low for kw in _ERROR_KEYWORDS) or any(k in title.lower() for k in ("error", "错误", "失败", "警告")):
-                    _click_dialog_btn(w, ("确定", "确认", "OK", "是", "关闭"))
-                    return f"{title or cls}: {body}"
-                clicked = _click_dialog_btn(
-                    w, ("继续", "知道了", "忽略", "确认", "确定", "OK", "是", "放弃", "否", "Continue", "Ignore", "关闭")
-                )
-                if clicked:
-                    dialogs_log.append(f"{title or cls}->{clicked}")
-        except Exception:
-            continue
-    return None
+safe_windows = g.safe_windows
+safe_descendants = g.safe_descendants
+send_click = g.send_click
+send_click_center = g.send_click_center
+post_click = g.post_click
+post_click_center = g.post_click_center
+grab_hwnd = g.grab_hwnd
+ocr_image = g.ocr_image
+_read_dialog_body = g.read_dialog_body
+_find_main_window = g.find_main_window
+_find_win32_ctrl = g.find_ctrl
+_find_action_and_opt = g.find_action_and_opt
+_click_dialog_btn = g.click_dialog_btn
+_scan_and_handle_dialogs = g.scan_dialogs
+_read_effective_presets = g.read_effective_presets
 
 
 def quit_orca_graceful(pid: int, conn, graceful_s: float = 25.0) -> str:
@@ -629,145 +306,6 @@ def _slice_samples_peak(samples: list[Sample], t_start: float, t_end: float) -> 
     return round(max(sub), 1) if sub else 0.0
 
 
-def _read_effective_presets(main_w) -> tuple[str, str]:
-    printer = ""
-    process = ""
-    for c in safe_descendants(main_w):
-        try:
-            if c.class_name() != "wxWindowNR":
-                continue
-            t = (c.window_text() or "").strip()
-            if not t or len(t) >= 120:
-                continue
-            if not printer and (
-                t.startswith("Snapmaker U1")
-                or t.startswith("Snapmaker test")
-                or (t.startswith("Bambu Lab") and ("nozzle" in t or "(" in t))
-            ):
-                printer = t
-            elif not process and (("@" in t and "mm" in t) or (t.lstrip("* ").startswith("0.") and "mm" in t)):
-                process = t
-        except Exception:
-            continue
-    return printer, process
-
-
-def _open_project_dialog_win32(conn, main_w, pid: int, cached_file_xy: list[tuple[int, int]]) -> Any:
-    """纯 Win32：点「准备」-> PostMessage 点击「文件」-> 等待 #32768 菜单 -> DOWN×2 + ENTER 打开 3mf 对话框。"""
-    prep = _find_win32_ctrl(main_w, "准备")
-    if prep is not None:
-        try:
-            prep.click()
-        except Exception:
-            post_click_center(prep)
-        time.sleep(0.7)
-
-    for attempt in range(3):
-        topbar = next(
-            (
-                c
-                for c in safe_descendants(main_w)
-                if c.is_visible() and c.rectangle().bottom < 80 and (c.window_text() or "") == "control"
-            ),
-            None,
-        )
-        if topbar is None:
-            time.sleep(0.5)
-            continue
-
-        if not cached_file_xy:
-            im = grab_hwnd(topbar.handle)
-            if im is not None:
-                ocr_res = ocr_image(im)
-                box = next((b for t, b in ocr_res if "文件" in t.replace(" ", "")), None)
-                if box:
-                    cached_file_xy.append(((box[0] + box[2]) // 2, (box[1] + box[3]) // 2))
-        fx, fy = cached_file_xy[0] if cached_file_xy else (77, 26)
-        post_click(topbar.handle, fx, fy)
-
-        # 等待属于当前进程 PID 的 #32768 菜单出现
-        h_menu_wnd = 0
-        dl = time.perf_counter() + 2.5
-        while time.perf_counter() < dl:
-            cand = u32.FindWindowW("#32768", None)
-            if cand:
-                win_pid = wt.DWORD(0)
-                u32.GetWindowThreadProcessId(cand, ctypes.byref(win_pid))
-                if win_pid.value == pid:
-                    h_menu_wnd = cand
-                    break
-            time.sleep(0.08)
-
-        if h_menu_wnd:
-            u32.PostMessageW(h_menu_wnd, WM_KEYDOWN, VK_DOWN, 0)
-            time.sleep(0.08)
-            u32.PostMessageW(h_menu_wnd, WM_KEYDOWN, VK_DOWN, 0)
-            time.sleep(0.08)
-            u32.PostMessageW(h_menu_wnd, WM_KEYDOWN, VK_RETURN, 0)
-
-            dlg_dl = time.perf_counter() + 5.0
-            while time.perf_counter() < dlg_dl:
-                dlg = next(
-                    (w for w in safe_windows(conn) if w.is_visible() and "选择一个文件" in (w.window_text() or "")),
-                    None,
-                )
-                if dlg is not None:
-                    return dlg
-                time.sleep(0.15)
-            if h_menu_wnd and u32.IsWindow(h_menu_wnd):
-                u32.PostMessageW(h_menu_wnd, WM_CANCELMODE, 0, 0)
-                u32.PostMessageW(main_w.handle, WM_KEYDOWN, VK_ESCAPE, 0)
-        time.sleep(0.4)
-
-    raise RuntimeError("连续 3 次未能在「文件」菜单中唤起「选择一个文件（3mf）」对话框")
-
-
-def _switch_to_export_gcode(conn, main_w, action_btn, opt_btn) -> Any:
-    if (action_btn.window_text() or "").strip() == "导出G-code文件":
-        return action_btn
-
-    for _ in range(3):
-        before = {w.handle for w in safe_windows(conn)}
-        try:
-            opt_btn.click()
-        except Exception:
-            post_click_center(opt_btn)
-
-        dl = time.perf_counter() + 2.5
-        panels: list[Any] = []
-        while time.perf_counter() < dl:
-            panels = [
-                w
-                for w in safe_windows(conn)
-                if w.handle not in before and w.is_visible() and (w.window_text() or "") == "panel"
-            ]
-            if panels:
-                break
-            time.sleep(0.08)
-
-        for pw in panels:
-            exp_ctrl = next(
-                (
-                    c
-                    for c in safe_descendants(pw)
-                    if "导出" in (c.window_text() or "")
-                    and ("g-code" in (c.window_text() or "").lower() or "gcode" in (c.window_text() or "").lower())
-                ),
-                None,
-            )
-            if exp_ctrl is not None:
-                send_click_center(exp_ctrl)
-                wait_txt = time.perf_counter() + 3.0
-                while time.perf_counter() < wait_txt:
-                    cur_txt = (action_btn.window_text() or "").strip()
-                    if cur_txt == "导出G-code文件":
-                        return action_btn
-                    time.sleep(0.1)
-        time.sleep(0.3)
-
-    raise RuntimeError(f"未能将主按钮切换为「导出G-code文件」（当前文本={(action_btn.window_text() or '')!r}）")
-
-
 def _run_single_gui_attempt(
     exe: str,
     process_names: list[str],
@@ -778,7 +316,7 @@ def _run_single_gui_attempt(
     load_timeout_s: int,
     slice_timeout_s: int,
     export_timeout_s: int,
-    cached_file_xy: list[tuple[int, int]],
+    cached_file_xy: list[tuple[int, int]],   # 保留签名兼容；「文件」坐标缓存已移入 win32gui
     keep_gcode: bool,
 ) -> dict[str, Any]:
     kill_all_orca(process_names)
@@ -802,282 +340,45 @@ def _run_single_gui_attempt(
     chk = None
     native_slice_disabled = False
 
+    def _alive() -> bool:
+        return proc.poll() is None
+
+    def _epoch(t_perf: float) -> float:          # perf_counter → epoch（采样序列按 epoch 切片）
+        return time.time() - (time.perf_counter() - t_perf)
+
     try:
         conn, main_w, _tv, _ti = _connect_and_wait_main(proc.pid, dialogs_log, timeout_s=90.0)
-        # 取空载基线内存（倒数第 1 个样本）
         idle_priv = sampler.samples[-1].private_mb if sampler.samples else 0.0
 
-        # ---- S2: GUI 打开项目加载 ----
-        dlg = _open_project_dialog_win32(conn, main_w, proc.pid, cached_file_xy)
-        title_before = main_w.window_text() or ""
-
-        edits = [
-            c
-            for c in safe_descendants(dlg)
-            if c.friendly_class_name() == "Edit" and (c.rectangle().right - c.rectangle().left) > 300
-        ]
-        if not edits:
-            raise RuntimeError("「选择一个文件」对话框未找到文件名输入框")
-        name_edit = max(edits, key=lambda c: c.rectangle().right - c.rectangle().left)
-        name_edit.set_edit_text(str(input_model.resolve()))
-        open_btn = next(
-            (c for c in safe_descendants(dlg) if c.friendly_class_name() == "Button" and "打开" in (c.window_text() or "")),
-            None,
-        )
-        if open_btn is None:
-            raise RuntimeError("「选择一个文件」对话框未找到「打开」按钮")
-
-        t_s2_start = time.perf_counter()
-        t_s2_e0 = time.time()
-        post_click_center(open_btn)
-
-        progress_seen = False
-        progress_ever_disappeared = False
-        s2_done = False
-        dl_load = t_s2_start + load_timeout_s
-
-        while time.perf_counter() < dl_load:
-            if proc.poll() is not None:
-                rc = proc.returncode - 2**32 if proc.returncode > 2**31 else proc.returncode
-                raise RuntimeError(f"S2 加载期间进程异常退出 (exit={rc})")
-
-            err_msg = _scan_and_handle_dialogs(conn, dialogs_log, ignore_titles=("选择一个文件",))
-            if err_msg:
-                fail_stage = "S2_load"
-                reason = err_msg
-                break
-
-            has_prog_now = any(
-                w.is_visible() and ("载入" in (w.window_text() or "") or "加载" in (w.window_text() or "") or "Loading" in (w.window_text() or ""))
-                for w in safe_windows(conn)
-            )
-            if has_prog_now:
-                progress_seen = True
-            elif progress_seen:
-                progress_ever_disappeared = True
-
-            cur_title = main_w.window_text() or ""
-            title_changed = bool(
-                cur_title
-                and cur_title != title_before
-                and not cur_title.startswith("未命名")
-                and not cur_title.lstrip().startswith("-")
-            )
-            sbtn = _find_win32_ctrl(main_w, "切片单盘")
-            sbtn_ready = bool(sbtn is not None and sbtn.is_visible())
-
-            if sbtn_ready and not has_prog_now and (title_changed or progress_ever_disappeared):
-                # 防止加载尾段刚好触发预设确认弹窗：多扫一次确认无阻塞窗
-                err_msg2 = _scan_and_handle_dialogs(conn, dialogs_log, ignore_titles=("选择一个文件",))
-                if err_msg2:
-                    fail_stage = "S2_load"
-                    reason = err_msg2
-                    break
-                t_s2_end = time.perf_counter()
-                t_s2_e1 = time.time()
-                s2_s = round(t_s2_end - t_s2_start, 2)
-                s2_evidence = "win32_progress_gone" if progress_ever_disappeared else "win32_title_and_prepare_ready"
-                s2_done = True
-                break
-            time.sleep(0.15)
-
-        if not s2_done and not fail_stage:
-            fail_stage = "S2_load"
-            reason = f"S2 加载超时 >{load_timeout_s}s"
-
-        if fail_stage:
-            raise RuntimeError(reason)
-
-        # S2 计时外：等待项目异步应用预设稳定，处理晚到的预设弹窗
-        t_settle = time.perf_counter() + 2.5
-        while time.perf_counter() < t_settle:
-            err_msg = _scan_and_handle_dialogs(conn, dialogs_log)
-            if err_msg:
-                fail_stage = "S2_load"
-                raise RuntimeError(err_msg)
-            time.sleep(0.25)
-
-        effective_printer, effective_process = _read_effective_presets(main_w)
+        # ---- S2：GUI 打开项目（win32gui.open_project：文件菜单 → 点「打开」计时 → 控件状态机终点）----
+        r2 = g.open_project(conn, main_w, proc.pid, input_model, load_timeout_s, _alive)
+        dialogs_log.extend(r2["project_dialogs"])
+        s2_s = round(r2["t_end"] - r2["t_start"], 2)
+        s2_evidence = r2["evidence"]
+        t_s2_e0, t_s2_e1 = _epoch(r2["t_start"]), _epoch(r2["t_end"])
+        effective_printer, effective_process = r2["printer"], r2["process"]
         post_load_priv = sampler.samples[-1].private_mb if sampler.samples else 0.0
 
-        # 核验「切片单盘」是否启用（若禁用多为未切换的第三方机型）
-        sbtn = _find_win32_ctrl(main_w, "切片单盘")
-        action_btn, opt_btn = _find_action_and_opt(main_w)
-        if sbtn is None or not bool(u32.IsWindowEnabled(sbtn.handle)):
-            native_slice_disabled = True
-            fail_stage = "S3_precheck"
-            raise RuntimeError(f"「切片单盘」按钮不可用 (printer={effective_printer!r})")
-        if action_btn is None or opt_btn is None:
-            fail_stage = "S3_precheck"
-            raise RuntimeError("未找到工具栏「打印 / 导出G-code文件」或左侧下拉按钮")
-
-        # ---- S3: GUI 切片单盘 ----
-        ph = action_btn.handle
-        sh = sbtn.handle
-        t_s3_start = time.perf_counter()
-        t_s3_e0 = time.time()
+        # ---- S3：切片单盘（win32gui.slice_plate：主按钮可用 + 切片按钮禁用）----
         try:
-            sbtn.click()
-        except Exception:
-            post_click_center(sbtn)
+            r3 = g.slice_plate(conn, main_w, slice_timeout_s, _alive)
+        except g.GuiStepError as e3:
+            if e3.stage == "S3_precheck" and "切片单盘" in str(e3):
+                native_slice_disabled = True   # 多为未切换的第三方机型 → 上层用 U1 标准化副本重试
+            raise
+        dialogs_log.extend(r3["dialogs"])
+        s3_s = round(r3["t_end"] - r3["t_start"], 2)
+        s3_evidence = r3["evidence"]
+        t_s3_e0, t_s3_e1 = _epoch(r3["t_start"]), _epoch(r3["t_end"])
 
-        # 等待状态翻转 arm（最多 3s）
-        t_arm = time.perf_counter() + 3.0
-        while time.perf_counter() < t_arm:
-            if not bool(u32.IsWindowEnabled(ph)):
-                break
-            time.sleep(0.05)
-
-        s3_done = False
-        s3_retried = False
-        dl_slice = t_s3_start + slice_timeout_s
-        slice_aborted_since: float | None = None
-        handle_lost_since: float | None = None
-        last_dialog_check = 0.0
-
-        while time.perf_counter() < dl_slice:
-            if proc.poll() is not None:
-                rc = proc.returncode - 2**32 if proc.returncode > 2**31 else proc.returncode
-                fail_stage = "S3_slice"
-                raise RuntimeError(f"S3 切片期间进程异常退出 (exit={rc})")
-            if not u32.IsWindow(ph) or not u32.IsWindow(sh):
-                now_h = time.perf_counter()
-                sbtn_new = _find_win32_ctrl(main_w, "切片单盘")
-                abtn_new, opt_new = _find_action_and_opt(main_w)
-                if sbtn_new is not None and abtn_new is not None and u32.IsWindow(abtn_new.handle) and u32.IsWindow(sbtn_new.handle):
-                    sbtn = sbtn_new
-                    action_btn = abtn_new
-                    if opt_new is not None:
-                        opt_btn = opt_new
-                    ph = action_btn.handle
-                    sh = sbtn.handle
-                    handle_lost_since = None
-                else:
-                    handle_lost_since = handle_lost_since or now_h
-                    if now_h - handle_lost_since > 5.0:
-                        fail_stage = "S3_slice"
-                        raise RuntimeError("S3 切片期间主工具栏句柄连续失效 >5s")
-                    time.sleep(0.1)
-                    continue
-            else:
-                handle_lost_since = None
-
-            pe = bool(u32.IsWindowEnabled(ph))
-            se = bool(u32.IsWindowEnabled(sh))
-            if pe and not se:
-                t_s3_end = time.perf_counter()
-                t_s3_e1 = time.time()
-                s3_s = round(t_s3_end - t_s3_start, 2)
-                s3_evidence = "win32_action_btn_enabled"
-                s3_done = True
-                break
-
-            now = time.perf_counter()
-            if (not pe) and se and (now - t_s3_start) > 2.5:
-                slice_aborted_since = slice_aborted_since or now
-                if now - slice_aborted_since > 4.0:
-                    err_msg = _scan_and_handle_dialogs(conn, dialogs_log)
-                    if err_msg:
-                        fail_stage = "S3_slice"
-                        raise RuntimeError(err_msg)
-                    if not s3_retried:
-                        s3_retried = True
-                        dialogs_log.append("S3_retry_click")
-                        slice_aborted_since = None
-                        t_s3_start = time.perf_counter()
-                        t_s3_e0 = time.time()
-                        dl_slice = t_s3_start + slice_timeout_s
-                        try:
-                            sbtn.click()
-                        except Exception:
-                            post_click_center(sbtn)
-                        t_arm2 = time.perf_counter() + 3.0
-                        while time.perf_counter() < t_arm2:
-                            if not bool(u32.IsWindowEnabled(ph)):
-                                break
-                            time.sleep(0.05)
-                        continue
-                    fail_stage = "S3_slice"
-                    raise RuntimeError("切片未产生结果（重试后切片按钮仍保持可用且打印按钮保持禁用）")
-            else:
-                slice_aborted_since = None
-
-            if now - last_dialog_check >= 0.4:
-                last_dialog_check = now
-                err_msg = _scan_and_handle_dialogs(conn, dialogs_log)
-                if err_msg:
-                    fail_stage = "S3_slice"
-                    raise RuntimeError(err_msg)
-            time.sleep(0.05)
-
-        if not s3_done:
-            fail_stage = "S3_slice"
-            raise RuntimeError(f"S3 切片超时 >{slice_timeout_s}s")
-
-        # ---- S4: GUI 导出纯 *.gcode ----
+        # ---- S4：导出纯 *.gcode（win32gui.export_gcode）+ 写入完成 + 刀路校验 ----
         case_out.mkdir(parents=True, exist_ok=True)
         out_gcode = (case_out / f"{case['id']}_plate1.gcode").resolve()
-        action_btn = _switch_to_export_gcode(conn, main_w, action_btn, opt_btn)
-        post_click_center(action_btn)
-
-        save_dlg = None
-        dl_save_dlg = time.perf_counter() + 20.0
-        while time.perf_counter() < dl_save_dlg:
-            save_dlg = next(
-                (
-                    w
-                    for w in safe_windows(conn)
-                    if w.is_visible() and ("另存为" in (w.window_text() or "") or "Save" in (w.window_text() or ""))
-                ),
-                None,
-            )
-            if save_dlg is not None:
-                break
-            time.sleep(0.15)
-        if save_dlg is None:
-            fail_stage = "S4_export"
-            raise RuntimeError("「G-code文件另存为」对话框未弹出")
-
-        dr = save_dlg.rectangle()
-        mid_y = (dr.top + dr.bottom) // 2
-        for c in safe_descendants(save_dlg):
-            try:
-                if c.friendly_class_name() == "ComboBox" and c.rectangle().top > mid_y:
-                    items = [str(x) for x in c.item_texts()]
-                    want = next((i for i, x in enumerate(items) if "*" in x and "gcode" in x.lower() and "3mf" not in x.lower()), None)
-                    if want is not None:
-                        c.select(want)
-                        time.sleep(0.2)
-                    break
-            except Exception:
-                continue
-
-        min_w = max(200, int((dr.right - dr.left) * 0.3))
-        edits_s = [
-            c
-            for c in safe_descendants(save_dlg)
-            if c.friendly_class_name() == "Edit" and (c.rectangle().right - c.rectangle().left) > min_w and c.rectangle().top > mid_y
-        ]
-        if not edits_s:
-            fail_stage = "S4_export"
-            raise RuntimeError("「G-code文件另存为」对话框未找到文件名输入框")
-        max(edits_s, key=lambda c: c.rectangle().right - c.rectangle().left).set_edit_text(str(out_gcode))
-        save_btn = next(
-            (c for c in safe_descendants(save_dlg) if c.friendly_class_name() == "Button" and "保存" in (c.window_text() or "")),
-            None,
-        )
-        if save_btn is None:
-            fail_stage = "S4_export"
-            raise RuntimeError("「G-code文件另存为」对话框未找到「保存」按钮")
-
-        t_s4_start = time.perf_counter()
-        t_s4_e0 = time.time()
-        post_click_center(save_btn)
-
-        # 可能出现同名覆盖确认框（虽然 unique_path 不应存在）
+        r4 = g.export_gcode(conn, main_w, out_gcode)
+        t_s4_e0 = _epoch(r4["t_start"])
         t_end_s4 = wait_file_write_complete(out_gcode, timeout_s=export_timeout_s, min_stable_s=1.0, poll_s=0.1)
         t_s4_e1 = time.time() - 1.0  # 扣除 min_stable_s 确认等待
-        s4_s = round(max(0.01, t_end_s4 - t_s4_start), 2)
+        s4_s = round(max(0.01, t_end_s4 - r4["t_start"]), 2)
 
         chk = gcode_check.check(out_gcode)
         if not chk.ok:
@@ -1088,6 +389,9 @@ def _run_single_gui_attempt(
     except Exception as exc:
         ok = False
         reason = str(exc)
+        if isinstance(exc, g.GuiStepError):
+            fail_stage = fail_stage or exc.stage
+            dialogs_log.extend(d for d in exc.dialogs if d not in dialogs_log)
         if not fail_stage:
             fail_stage = "GUI_error"
     finally:

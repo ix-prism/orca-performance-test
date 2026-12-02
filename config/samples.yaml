@@ -40,6 +40,12 @@ samples:
   M3_gen: {name: 程序化大文件, formats: [3MF], repo_path: "generated/M3_big.3mf", sha256: "74430065bff0d3252ad99de16f6bd96325d6348d97e262feb7616ac5f0c0ec36", faces: 1000000}
   M7_gen: {name: 程序化满盘, formats: [3MF], repo_path: "generated/M7_fullplate.3mf", sha256: "b3fdf29002eea4b7ea55988b3033eec6ef05fcd76e96d38ceeca187ea274d68b", faces: 100352}
 
+  # Orca「添加基本体」同款几何（scripts/gen_primitives.py，U1 side = 27mm）：最简单模型的加载 / 切片 / 导出基线
+  P_cube:     {name: 基本体方块, formats: [STL], repo_path: "generated/primitives/cube_27mm.stl", sha256: "fcf8a04945e55ce79d0e583351a4b3dd449d5db35052b02cf33bcbb73d271afc", faces: 12}
+  P_cylinder: {name: 基本体圆柱, formats: [STL], repo_path: "generated/primitives/cylinder_27mm.stl", sha256: "842b5f2c2effa834d391ced6cd7284e8975ce3033036018f8b3f6afbafb43f4f", faces: 720}
+  P_sphere:   {name: 基本体球体, formats: [STL], repo_path: "generated/primitives/sphere_27mm.stl", sha256: "971e7b0867b962b5002801aceadb98765b70804e947cbc68264fa2c81ce644d0", faces: 32040}
+  P_torus:    {name: 基本体圆环, formats: [STL], repo_path: "generated/primitives/torus_27mm.stl", sha256: "431a3316f522ae178a4a8210d15f284c7203e1688f51f222a7a6b5c6989cfff9", faces: 28800}
+
 # 切片配置入库（4.2）：统一 preset 导出的 JSON，参与哈希校验防参数漂移
 preset:
   # 0.20mm Standard @Snapmaker U1 (0.4 nozzle)，按 inherits 链展开后的完整配置；

@@ -177,22 +177,16 @@ def cmd_suite(args) -> int:
                 via = _effective_via(path, args.via)
                 prep = None
                 if scen in ("S3", "S4"):
-                    print(f"  预置: 打开项目 {path.name}（via={via}）…", flush=True)
-                    res = dapp.load_model(lr.pid, path, via=via)     # 预置（窗口外）
-                    print(f"  预置: 加载完成 evidence={res['evidence']} "
-                          f"dialogs={res.get('project_dialogs', [])}", flush=True)
-                    prep = dapp.ensure_printer(
-                        lr.pid, strict=not args.allow_project_preset)  # 统一机型
-                    print(f"  预置: 打印机={prep['printer']} 工艺={prep['process']}"
-                          f"{'（已切换）' if prep['changed'] else ''} "
-                          f"二次弹窗={prep.get('dialogs', [])}"
-                          f"{' ⚠ ' + prep['warning'] if prep.get('warning') else ''}",
-                          flush=True)
+                    # 预置（窗口外）：原生 Snapmaker 工程原样；第三方机型工程用 U1 标准化副本（不切下拉）
+                    prep = dapp.prepare_for_slice(lr.pid, path, s.data_root / "cache" / "work" / f"{name}_{i}",
+                                                  s.exe_path)
+                    print(f"  预置: {prep['config_mode']} 打印机={prep['printer']} 工艺={prep['process']}"
+                          f"{(' 原机型=' + prep['source_printer']) if prep['source_printer'] else ''} "
+                          f"弹窗={prep['dialogs']}", flush=True)
                     if scen == "S4":
                         t_sl = _t.time()
-                        dapp.trigger_slice(lr.pid)
                         print("  预置: 切片中（不计时）…", flush=True)
-                        dapp.wait_slice_done(timeout_s=600, pid=lr.pid)  # 预置（窗口外）
+                        dapp.slice_plate(lr.pid, timeout_s=1800)                 # 预置（窗口外）
                         print(f"  预置: 切片完成 {_t.time()-t_sl:.1f}s", flush=True)
                 params = {"pid": lr.pid, "model": str(path), "sample": name,
                           "via": via, "min_free_mem_gb": args.min_free_gb, "prep": prep}
@@ -300,24 +294,16 @@ def cmd_run(args) -> int:
         try:
             via = _effective_via(model, args.via)
             if scen in ("S3", "S4"):
-                print(f"预置: 打开项目 {model.name}（via={via}）…", flush=True)
-                res = dapp.load_model(lr.pid, model, via=via)     # 预置（计时窗口外）
-                print(f"预置: 加载完成 evidence={res['evidence']} "
-                      f"dialogs={res.get('project_dialogs', [])}", flush=True)
-                prep = dapp.ensure_printer(
-                    lr.pid, strict=not args.allow_project_preset)     # 统一机型（项目类 3MF）
+                prep = dapp.prepare_for_slice(lr.pid, model, s.data_root / "cache" / "work" / model.stem,
+                                              s.exe_path)                          # 预置（计时窗口外）
                 params["prep"] = prep
                 params["effective_prep"] = prep
-                print(f"预置: 打印机={prep['printer']} 工艺={prep['process']}"
-                      f"{'（已切换）' if prep['changed'] else ''} "
-                      f"二次弹窗={prep.get('dialogs', [])}"
-                      f"{' ⚠ ' + prep['warning'] if prep.get('warning') else ''}",
-                      flush=True)
+                print(f"预置: {prep['config_mode']} 打印机={prep['printer']} 工艺={prep['process']}"
+                      f"{(' 原机型=' + prep['source_printer']) if prep['source_printer'] else ''} "
+                      f"弹窗={prep['dialogs']}", flush=True)
                 if scen == "S4":
                     t_sl = _t.time()
-                    dapp.trigger_slice(lr.pid)
-                    print("预置: 切片中（不计时）…", flush=True)
-                    dapp.wait_slice_done(timeout_s=600, pid=lr.pid)  # 预置（计时窗口外）
+                    dapp.slice_plate(lr.pid, timeout_s=1800)                       # 预置（计时窗口外）
                     print(f"预置: 切片完成 {_t.time()-t_sl:.1f}s", flush=True)
             else:
                 params["via"] = via
@@ -754,7 +740,7 @@ def main(argv=None) -> int:
     suite.add_argument("--cache", choices=["hot", "cold"], default="hot")
     suite.add_argument("--via", choices=["import", "open_project"], default="import")
     suite.add_argument("--allow-project-preset", action="store_true",
-                       help="工艺切换失败时保留项目自带工艺继续（记录实际值；默认严格中止）")
+                       help="已弃用（无作用）：S3/S4 预置不再切工艺下拉，原生 Snapmaker 工程用自带工艺、第三方工程用 U1 标准化副本")
     suite.add_argument("--case-set", choices=["export"], default=None,
                        help="按用例清单跑（export=config/export_cases.yaml，G-code 导出用例集）")
     suite.add_argument("--case-ids", default=None,
@@ -781,7 +767,7 @@ def main(argv=None) -> int:
     run.add_argument("--sample", default=None)
     run.add_argument("--via", choices=["import", "open_project"], default="import")
     run.add_argument("--allow-project-preset", action="store_true",
-                     help="工艺切换失败时保留项目自带工艺继续（记录实际值；默认严格中止）")
+                     help="已弃用（无作用）：S3/S4 预置不再切工艺下拉，原生 Snapmaker 工程用自带工艺、第三方工程用 U1 标准化副本")
     run.add_argument("--duration", type=float, default=None, dest="duration_s")
     run.add_argument("--instances", type=int, default=None)
     run.add_argument("--tiers", default=None, help="如 0,25,50,75")

@@ -40,8 +40,8 @@ M1–M4 / M6 / M7 / MB 是真实 3MF 工程（来自 100 个真实用例全集�
 | **外部工具** | `run.bat setup-tools` | PresentMon 缺失则 `winget install Intel.PresentMon.Console`（portable，无需管理员），再真实试采 2s 验证能按时退出、带 QPC 列。实测 2.6 在非提升、令牌不含 Performance Log Users 组时也能采本用户进程；试采失败才给权限方向提示。`precheck` 中 PresentMon 为不拦截项 |
 | **黄金 datadir** | `run.bat golden`（换被测包后重建） | 每次启动都从 `data/golden/u1` 复制全新副本作 `--datadir`（不再用 `%APPDATA%`），`meta.datadir` 留档；冷启动在清缓存前复制。配置分三类：**必需**（首启向导完成、U1 机型/预设、zh_CN）、**去噪**（关闭启动时的预设同步/更新检查）、**保持 Orca 默认**（启动画面、每日提示、操作提示、自动备份、STEP 参数框、单实例——会改变被测路径，故意不写）。`orca.datadir_mode: user` 可退回用户目录 |
 | **S1 启动** | `run.bat run-s1 --cache hot -n 5`<br>带文件：加 `--with-file <3mf>`<br>冷启动：`--cache cold`（需管理员终端） | 冷启动需 RAMMap 且进程已提权（未提权会被前置拒绝，防 UAC 挂起）｜热启动 ~16s/次 |
-| **S2 加载** | `run.bat run --scenario S2 --model <模型>` | 终点＝「载入中」进度窗 OCR 消失｜M2 ~2–3s；STEP 自动确认网格化参数框（默认 0.003mm/0.5rad） |
-| **S3 切片** | `run.bat run --scenario S3 --model <模型>` | 自动预加载｜终点＝「走线类型」面板出现｜M2 ~4s / M7 ~30s |
+| **S2 加载** | `run.bat run --scenario S2 --model <模型>`（或 `suite --samples M1,P_cube,…`） | 工程 3MF 走「打开项目」，STL/STEP 走导入；终点为控件状态机（零 OCR）；STEP 自动确认网格化参数框 |
+| **S3 切片** | `run.bat run --scenario S3 --model <模型>` | 自动预置：原生 Snapmaker 工程用自带工艺；第三方机型工程（Bambu 等）用 U1 0.20mm Standard 标准化副本（`metrics.effective_prep.config_mode`）；终点＝主按钮可用 |
 | **S4 导出** | `run.bat run --scenario S4 --model <模型> --out-dir <目录>` | 自动预加载+预切片｜产物纯 `*.gcode` 并校验 |
 | **矩阵采样** | `run.bat suite --scenario S2 --samples M1,M2,M7 --repeat 5` | 多样本×多次、每次全新实例、自动 n/中位/P90/CV |
 | **S5 资源** | `run.bat run --scenario S5_IDLE --duration 600`<br>`S5_RENDER`（旋转，~300s）｜`S5_COMPUTE`（切片峰值）<br>`S5_MULTI --instances 2`｜`S5_GRADIENT --tiers 0,25,50,75`｜`S5_CORES --cores 4` | 梯度全档需 ≥30GB 可用内存的干净环境 |
@@ -151,9 +151,9 @@ OCR 判定终点时精度为 ±半个轮询周期（默认 0.25s），毫秒级�
 | 场景 | 起点（start） | 终点（end） | 不计入计时窗口 |
 |---|---|---|---|
 | S1 启动 | 进程 StartTime | **T_ready**＝日志 `finished post_init` 时间戳；**T_show**＝`main frame firstly shown`（`ORCA_STARTUP_PROFILE=1`，golden 日志级别 info）；UIA 可见/可交互另列对照 | 日志等待与解析（窗口外） |
-| S2 加载 | 文件对话框点「打开」前一刻 | 「载入中/加载文件」OCR 消失 | 无（弹窗在窗口内，见下） |
-| S3 切片 | 发送 Ctrl+R 前一刻 | 「走线类型」面板 OCR 出现 | 预加载（窗口外） |
-| S4 导出 | 另存对话框点「保存」前一刻 | 文件出现，且 大小>0 + 稳定≥1s + 句柄释放 | 下拉菜单、选择菜单项、对话框输入路径、产物校验 |
+| S2 加载 | 文件对话框点「打开」前一刻 | 控件状态机（零 OCR）：进度窗（标题含 载入/加载）消失或窗口标题变为新文件名，且「切片单盘」可见、无阻塞弹窗；错误弹窗早停 | 唤起文件对话框；工程打开后 2.5s 预设落地等待 |
+| S3 切片 | 点「切片单盘」前一刻（窗口消息） | 工具栏主按钮可用且「切片单盘」禁用（HWND 50ms 轮询）；未启动自动重点一次 | 预置（原生工程原样 / 第三方 U1 标准化副本） |
+| S4 导出 | 另存对话框点「保存」前一刻 | 文件出现，且 大小>0 + 稳定≥1s + 句柄释放 | 工具栏 split button 切到「导出G-code文件」（控件定位，无坐标/OCR）、输入路径、产物校验 |
 | S5 资源 | —（无耗时指标） | — | —（指标是采样窗口内峰值/稳态） |
 | S7_LS 长稳 | 每轮：层高微调 + Ctrl+R | 每轮「走线类型」出现 | 回准备页、微调动作 |
 | S7_FPS 帧率 | 第一个注入事件（QPC） | 最后一个注入事件（QPC） | 启动与模型加载；帧数据只取注入窗口内。帧源 `--frame-source auto`：PresentMon 有帧用它，缺失或未归因到被测进程（如 X99）时用 ETW DxgKrnl Present 间隔（同义于 MsBetweenPresents），所用帧源写进 `metrics.frames.frame_source`，基线只同源比较 |
