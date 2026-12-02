@@ -187,12 +187,24 @@ def input_desktop_name() -> str | None:
         user32.CloseDesktop(wintypes.HANDLE(h))
 
 
+def _session_id() -> int | None:
+    """当前进程的会话号（0 = 服务会话，无可交互桌面）；查询失败返回 None。"""
+    sid = wintypes.DWORD()
+    if ctypes.windll.kernel32.ProcessIdToSessionId(ctypes.windll.kernel32.GetCurrentProcessId(), ctypes.byref(sid)):
+        return sid.value
+    return None
+
+
 def wait_unlocked(max_wait_s: float, poll_s: float = 15.0, log=print) -> bool:
     """等输入桌面回到 Default（解锁）。返回是否已解锁；超时返回 False。
 
     批量采样中途锁屏（X99 实测：GameViewer 断开 / 手动锁屏）时，与其让剩余轮次全部判
     "自检未通过"，不如暂停等待解锁，超时再整批中止。"""
     import time as _t
+    if _session_id() == 0:
+        log("[lock] 当前进程在 Session 0（SSH / 服务），没有可交互桌面，等待解锁无意义：直接中止。"
+            "请在已登录桌面会话内运行（如 schtasks /IT）")
+        return False
     deadline = _t.monotonic() + max_wait_s
     warned = False
     while True:

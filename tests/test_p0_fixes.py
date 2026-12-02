@@ -171,6 +171,9 @@ def test_cli_allow_project_preset_and_suite_s2_no_unbound(monkeypatch, tmp_path)
     model.write_bytes(b"solid\nendsolid\n")
     monkeypatch.setattr(dapp, "launch", lambda *a, **kw: SimpleNamespace(pid=101))
     monkeypatch.setattr(dapp, "quit_orca", lambda *a, **kw: "graceful")
+    # 无可交互桌面（SSH / Session 0）时真实 wait_unlocked 会按「锁屏」等满 60 分钟
+    from orca_perf.driver import input_drive
+    monkeypatch.setattr(input_drive, "wait_unlocked", lambda *a, **kw: True)
     monkeypatch.setattr(
         Engine, "run_scenario",
         lambda self, scen, cache, repeat_index=0, params=None: (

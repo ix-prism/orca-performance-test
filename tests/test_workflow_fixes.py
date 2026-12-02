@@ -88,8 +88,10 @@ def test_scan_dialogs_memory_warning_never_calls_close(monkeypatch):
     err = win32gui.scan_dialogs(conn, log)
     assert err is None
     assert fake_dlg.closed is False
-    assert log == ["内存占用预警->enter"]
-    assert posted and posted[0][2] == win32gui.VK_RETURN
+    assert log == ["内存占用预警->idyes"]
+    # 绝不按回车（wxNO_DEFAULT：回车 = 「否，停止」）；发 IDYES（TDM_CLICK_BUTTON + WM_COMMAND）
+    assert all(m != win32gui.WM_KEYDOWN for _h, m, _w, _l in posted)
+    assert {(m, w) for _h, m, w, _l in posted} == {(0x0400 + 102, 6), (0x0111, 6)}
 
 
 def test_ensure_maximized_calls_show_window(monkeypatch):

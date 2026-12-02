@@ -121,6 +121,37 @@ def post_click(hwnd: int, x: int, y: int) -> None:
     u32.PostMessageW(hwnd, WM_LBUTTONUP, 0, lp)
 
 
+def _send_timeout(hwnd: int, msg: int, wp: int, lp: int, timeout_ms: int = 3000) -> bool:
+    """SendMessageTimeout：同步投递但不会被目标线程里的嵌套模态框（如路径错误提示）无限卡住。"""
+    res = ctypes.c_size_t(0)
+    return bool(u32.SendMessageTimeoutW(wt.HWND(hwnd), msg, wt.WPARAM(wp), wt.LPARAM(lp),
+                                        0x0002, timeout_ms, ctypes.byref(res)))   # SMTO_ABORTIFHUNG
+
+
+def press_dialog_button(dlg, btn, settle_s: float = 2.0) -> tuple[float, str]:
+    """点系统文件对话框（#32770）里的按钮（打开 / 保存），返回 (点击时刻, 方式)。
+
+    实测 2026-12-02 X99（v2.4.2，150%）：PostMessage 投递的按下/抬起对「打开」按钮不生效，对话框不关；
+    SendMessage 同步投递立即生效。先 SendMessage 鼠标消息；settle_s 内对话框仍在且未被提示框
+    挡住（对话框仍可用）时补一次 BM_CLICK，计时起点改为这次真正生效的点击。"""
+    cx, cy = _center(btn)
+    lp = _lparam(cx, cy)
+    t0 = time.perf_counter()
+    _send_timeout(btn.handle, WM_MOUSEMOVE, 0, lp)
+    _send_timeout(btn.handle, WM_LBUTTONDOWN, MK_LBUTTON, lp)
+    _send_timeout(btn.handle, WM_LBUTTONUP, 0, lp)
+    dl = time.perf_counter() + settle_s
+    while time.perf_counter() < dl:
+        if not u32.IsWindow(dlg.handle) or not u32.IsWindowVisible(dlg.handle):
+            return t0, "send_click"
+        time.sleep(0.05)
+    if not u32.IsWindowEnabled(dlg.handle):       # 被提示框（路径无效 / 覆盖确认）挡住：交给弹窗扫描
+        return t0, "send_click"
+    t0 = time.perf_counter()
+    _send_timeout(btn.handle, 0x00F5, 0, 0)       # BM_CLICK
+    return t0, "bm_click_retry"
+
+
 def _center(ctrl) -> tuple[int, int]:
     r = ctrl.rectangle()
     return max(1, (r.right - r.left) // 2), max(1, (r.bottom - r.top) // 2)
@@ -333,8 +364,12 @@ def scan_dialogs(conn, log: list[str], ignore_titles: tuple[str, ...] = ()) -> s
                     except Exception:
                         pass
                 if not b:
-                    u32.PostMessageW(w.handle, WM_KEYDOWN, VK_RETURN, 0)
-                    b = "enter"
+                    # 不能按回车：Orca 该框为 wxYES_NO | wxNO_DEFAULT，回车 = 「否，停止」会终止切片。
+                    # 直接发「是」：TaskDialog 用 TDM_CLICK_BUTTON，普通 MessageBox 用 WM_COMMAND。
+                    IDYES = 6
+                    u32.PostMessageW(w.handle, 0x0400 + 102, IDYES, 0)   # TDM_CLICK_BUTTON
+                    u32.PostMessageW(w.handle, 0x0111, IDYES, 0)         # WM_COMMAND
+                    b = "idyes"
                 log.append(f"{title}->{b}")
                 continue
             if "放弃或保留" in title or "Discard" in title:
@@ -382,6 +417,7 @@ def has_progress_window(conn) -> bool:
 # ------------------------------------------------------------------ S2：打开工程 / 等加载完成
 
 _FILE_MENU_XY: list[tuple[int, int]] = []          # 顶栏「文件」坐标（OCR 一次后缓存，进程内共享）
+_MENU_BROKEN: list[bool] = []                      # 菜单消息路径失败过一次 → 本进程直接走 Ctrl+O
 
 
 def _find_open_dialog(conn, timeout_s: float):
@@ -401,10 +437,11 @@ def open_project_dialog(conn, main_w, pid: int, timeout_s: float = 5.0):
     纯消息路径：点「准备」→ PostMessage 点顶栏「文件」→ 本进程 #32768 菜单 DOWN×2 + ENTER。
     实测：部分机器 / 构建上顶栏不响应消息点击（菜单不弹出，2026-12-02 本机 175% 缩放），
     此时用 SendInput 快捷键（需要可交互桌面）。计时从对话框里点「打开」开始，与唤起方式无关。"""
-    try:
-        return _open_dialog_via_menu(conn, main_w, pid, timeout_s, attempts=2)
-    except GuiStepError:
-        pass
+    if not _MENU_BROKEN:
+        try:
+            return _open_dialog_via_menu(conn, main_w, pid, timeout_s, attempts=2)
+        except GuiStepError:
+            _MENU_BROKEN.append(True)   # 本机顶栏不响应消息点击（本机 175%、X99 150% 均如此）：进程内不再重试
     import pywinauto.keyboard as kb
     from orca_perf.driver.app import _focus_main
     for _ in range(3):
@@ -488,8 +525,7 @@ def fill_and_open(dlg, model_path: Path, button_word: str = "打开") -> float:
                 if c.friendly_class_name() == "Button" and button_word in (c.window_text() or "")), None)
     if btn is None:
         raise GuiStepError("S2_load", f"文件对话框未找到「{button_word}」按钮")
-    t0 = time.perf_counter()
-    post_click_center(btn)
+    t0, _how = press_dialog_button(dlg, btn)
     return t0
 
 
@@ -710,6 +746,5 @@ def export_gcode(conn, main_w, out_path: Path, dialog_timeout_s: float = 20.0) -
                      if c.friendly_class_name() == "Button" and "保存" in (c.window_text() or "")), None)
     if save_btn is None:
         raise GuiStepError("S4_export", "「G-code文件另存为」对话框未找到「保存」按钮")
-    t_start = time.perf_counter()
-    post_click_center(save_btn)
+    t_start, _how = press_dialog_button(save_dlg, save_btn)
     return {"t_start": t_start, "save_type": save_type or "默认（*.gcode）", "channel": "win32_split_button"}

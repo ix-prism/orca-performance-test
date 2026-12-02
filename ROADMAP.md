@@ -23,6 +23,15 @@
 - 预置策略 `src/orca_perf/core/project_norm.py`（由 `run_export_cli.py` 移入）：原生 Snapmaker 工程原样；第三方机型工程用 U1 标准化副本；`ensure_printer` 下拉切换不再走默认路径。
 - 引擎 S2 / S3 / S4 全部改用共用驱动，OCR 不再参与计时终点；导入以「标题变为新文件名」为终点（比旧的静止 1s 兜底早结束 0.1–0.2s 的误差消除）。
 - 已知差异：本机（175% 缩放）顶栏「文件」不响应消息点击，唤起文件对话框自动退回 Ctrl+O（需可交互桌面）；计时从点「打开」开始，不受影响。
+- **X99 真机验证（2026-12-02，v2.4.2 portable，150%）**：S2（P_cube / M1 / MB）、S3（P_cube / M2 / MB）、S4（P_cube / M2）各 1 轮 8/8 通过，`baseline create` 直接消费。验证中修了三处：
+  - 系统文件对话框的「打开 / 保存」不响应 PostMessage 点击（对话框不关）→ `press_dialog_button`：SendMessageTimeout 同步点击，2s 未关且未被提示框挡住时补 BM_CLICK，计时起点改为生效的那次点击；
+  - 顶栏「文件」消息点击在 X99 同样无效 → 同进程失败一次后直接走 Ctrl+O（省掉每轮约 16s 空试）；
+  - 在 SSH / Session 0 下 suite 会按「锁屏」空等 60 分钟 → `wait_unlocked` 在 Session 0 直接返回失败；对应单测打桩。
+- **合入 86f15e4 后 X99 复验（同日）**：golden 重建（含 `show_memory_usage_warning: false`）后同一组 8/8 通过，耗时与首轮一致（S2 P_cube / M1 / MB 1.48 / 3.47 / 14.44s，S3 P_cube / M2 / MB 0.68 / 11.65 / 39.37s，S4 P_cube / M2 0.35 / 0.34s；终点依据均为控件状态机，S3 无重试）。
+  - **顶栏「文件」菜单仍不可用**：86f15e4 的 `ensure_maximized` 已生效（主窗最大化），但消息点击依旧唤不出菜单，仍靠 Ctrl+O 兜底（需可交互桌面、前台）。`_MENU_BROKEN` 保留；纯消息唤起对话框留作后续（可考虑直接对主窗发 Ctrl+O 的 WM_KEYDOWN 或走 bridge）。
+  - **内存预警框**：默认按钮是「否，停止」（`wxNO_DEFAULT`），兜底不再按回车，改发 IDYES（TDM_CLICK_BUTTON + WM_COMMAND）。
+  - **关闭内存预警的代价**：Orca 源码（`Plater.cpp`）中 `show_memory_usage_warning=false` 会同时关闭切片期内存守护，低内存时不弹窗、可能直接崩溃。好处是不会因弹窗选「继续」而跳过刀路预览、改变被测路径，作为基线口径可接受；内存吃紧的大模型（如 M4）失败需按崩溃归因，不视为驱动问题。
+- **口径变化提醒**：原生工程现在按工程自带工艺切片（如 M2 = GC078 带「0.20mm High Quality」），旧引擎会切到 0.20mm Standard；加上 M1–M7 已从程序化样本换成模型仓库的真实工程，12-01 及以前的 X99 S2/S3 数据与现在不可比，v1 一律按新口径采集。
 
 ## P1：稳定性与覆盖
 
