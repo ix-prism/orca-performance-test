@@ -306,10 +306,13 @@ def cmd_run(args) -> int:
                       f"dialogs={res.get('project_dialogs', [])}", flush=True)
                 prep = dapp.ensure_printer(
                     lr.pid, strict=not args.allow_project_preset)     # 统一机型（项目类 3MF）
+                params["prep"] = prep
                 params["effective_prep"] = prep
                 print(f"预置: 打印机={prep['printer']} 工艺={prep['process']}"
                       f"{'（已切换）' if prep['changed'] else ''} "
-                      f"二次弹窗={prep.get('dialogs', [])}", flush=True)
+                      f"二次弹窗={prep.get('dialogs', [])}"
+                      f"{' ⚠ ' + prep['warning'] if prep.get('warning') else ''}",
+                      flush=True)
                 if scen == "S4":
                     t_sl = _t.time()
                     dapp.trigger_slice(lr.pid)

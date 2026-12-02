@@ -187,6 +187,9 @@ def summarize_samples(samples: list[Sample]) -> dict:
         "cpu_peak_pct": peak("cpu_pct"), "cpu_mean_pct": round(mean("cpu_pct"), 2),
         "private_peak_mb": peak("private_mb"), "private_mean_mb": round(mean("private_mb"), 1),
         "ws_peak_mb": peak("ws_mb"), "ws_mean_mb": round(mean("ws_mb"), 1),
+        # 兼容键：分支脚本（run_export_cli / run_gui_baseline_100）读 commit_peak_mb；
+        # Windows 上 psutil vms == private，二者同值
+        "commit_peak_mb": peak("private_mb"),
         "threads_peak": peak("threads"), "handles_peak": peak("handles"),
         "read_mb_s_peak": peak("read_mb_s"), "write_mb_s_peak": peak("write_mb_s"),
     }

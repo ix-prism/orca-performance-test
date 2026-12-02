@@ -31,6 +31,7 @@ LOG = ROOT / "data" / "cache" / "export_remaining.log"
 
 def log(msg: str) -> None:
     line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}"
+    LOG.parent.mkdir(parents=True, exist_ok=True)
     with open(LOG, "a", encoding="utf-8") as f:
         f.write(line + "\n")
     print(line, flush=True)

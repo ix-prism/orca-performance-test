@@ -43,15 +43,16 @@ class S4Export(Scenario):
 
                 # 成功证据（计时窗口外）：产物可解析且含目标盘有效刀路
                 chk = gcode_check.check(unique_path)
+                prep = ctx.params.get("prep") or ctx.params.get("effective_prep") or {}
                 metrics = {
-                    "process_preset": (ctx.params.get("prep") or {}).get("process") or "",
+                    "process_preset": prep.get("process") or "",
                     "out_path": str(unique_path),
                     "size_mb": chk.size_mb,
                     "motion_segments": chk.motion_segments,
                     "has_end_mark": chk.has_end_mark,
                 }
-                if ctx.params.get("effective_prep"):
-                    metrics["effective_prep"] = ctx.params["effective_prep"]
+                if prep:
+                    metrics["effective_prep"] = prep
                 if not chk.ok:
                     return ScenarioResult(ok=False,
                                           failure=f"产物校验未过: {chk.reason}",

@@ -82,8 +82,8 @@ def main() -> int:
                           f"{r.left},{r.top},{r.right},{r.bottom}")
             except Exception:
                 pass
-        # 截图（立刻）
         img = ocr.grab()
+        Path("data/cache").mkdir(parents=True, exist_ok=True)
         img.resize((1520, 855)).save("data/cache/process_click.png")
         print("截图: data/cache/process_click.png")
         texts = ocr.get_engine().recognize(ocr.grab())

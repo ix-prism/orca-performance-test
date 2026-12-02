@@ -26,7 +26,7 @@ sampling:                                 # 监控层（方案 5.1 口径）
 
 # 7.2 回归判定阈值（与方案表一致；试采校准后可细化到各场景）
 thresholds:
-  time:      { yellow_pct: 5,  red_pct: 10, p90_retest_pct: 15 }  # P90 小样本不单独触线，触发交替复测
+  time:      { yellow_pct: 5,  red_pct: 8,  p90_retest_pct: 15 }  # 规范 P0 门槛 8%；P90 小样本触发复测
   memory:    { yellow_pct: 3,  red_pct: 5 }
   cpu_gpu:   { observe_from_pct: 5, red_pct: 20 }                  # 5–20% 观察区=诊断信号，红线须耗时/产物佐证
   fps:       { observe_from_pct: 5, red_pct: 20 }

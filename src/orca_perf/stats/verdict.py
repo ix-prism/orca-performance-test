@@ -128,3 +128,28 @@ def finalize(time_verdict: Verdict, resource_verdict: Verdict) -> FinalVerdict:
                 VerdictLevel.RETEST: 2, VerdictLevel.REGRESSION: 3}
     worst = max(levels, key=lambda l: severity[l])
     return FinalVerdict(worst, tv.reasons + rv.reasons)
+
+
+def check_l1_regression(
+    base: Summary,
+    cand: Summary,
+    threshold_pct: float = 8.0,
+    require_2x_spread: bool = False,
+) -> Verdict:
+    """规范判退规则（snapmaker-orca-performance.html）：
+    - 相对基线中位数变慢超过 threshold_pct（默认 8%）视为回退；
+    - 切片项额外要求：绝对增量还须超过基线极差的 2 倍（防极差小的稳态误判）。
+    """
+    worsen_pct = _worsen_pct(base.median, cand.median)
+    delta = cand.median - base.median
+    if worsen_pct > threshold_pct:
+        if require_2x_spread and delta <= 2.0 * base.spread:
+            return Verdict(
+                VerdictLevel.PASS,
+                [f"中位数变化 +{worsen_pct:.1f}%，但增量 {delta:.1f} <= 2×基线极差 {2*base.spread:.1f}，未触退化"],
+            )
+        return Verdict(
+            VerdictLevel.REGRESSION,
+            [f"中位数劣化 {worsen_pct:.1f}% > 红线 {threshold_pct:.1f}%（增量 {delta:.1f}）"],
+        )
+    return Verdict(VerdictLevel.PASS)

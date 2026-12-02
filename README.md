@@ -55,7 +55,20 @@ M1–M4 / M6 / M7 / MB 是真实 3MF 工程（来自 100 个真实用例全集�
 | 测指定包 | `run`/`suite`/`fps-suite` 加 `--exe <snapmaker-orca.exe>` | 覆盖 settings.yaml 的被测包；`meta.orca_version` 记版本、`build_id`（exe+主 DLL 哈希）、渠道/安装方式（settings `orca.channel` / `orca.install_method`）、flavor（release / bridge） |
 | 单跑报告 | `run.bat report --run-ids <id,…> --out <文件>.html` | 自包含 MD/HTML：汇总、聚合统计、自检、事件、指标；不指定 --out 时打印 JSON 聚合 |
 | 飞书同步 | `run.bat sync --run-ids <id,…>`<br>`run.bat sync --baseline data/baselines/v1.json` | 需本机 lark-cli 登录；运行记录按 run_id、基线按 基线ID+场景+样本+设备 幂等 |
-| 回归自检 | `pytest tests/ -q`（不启动 Orca）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
+| 回归自检 | `pytest tests/ -q`（80+ 离线单测，不启动 Orca）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
+
+---
+
+## 批量基线与 L1 零插装工具（`scripts/`）
+
+在单场景引擎之外，针对发布包/便携包提供了直接可用的批量基线与对比脚本（默认读取 `ORCA_EXE_PATH` 或 `config/settings.yaml` 的 `exe_path`）：
+
+| 脚本 | 定位与能力 | 常用命令 |
+|---|---|---|
+| `scripts/run_gui_baseline_100.py` | **100 模型真实 GUI 全链基线**（纯 Win32 控件句柄状态机、零 OCR 计时；覆盖 S1 热启动、S2 打开工程、S3「切片单盘」、S4 纯 `*.gcode` 导出+刀路校验、全进程树 `Private Bytes` 峰值；支持 `--resume` 与 `--report-only`） | `python scripts/run_gui_baseline_100.py --exe <exe> --out-prefix data/reports/gui_v1`<br>断点续跑：`--resume`；仅重绘报告：`--report-only`；覆盖模型目录：`--models-dir <dir>` |
+| `scripts/compare_gui_baselines.py` | **双版本 GUI 基线 A/B 对比**：按 8%（耗时）/ 5%（内存）红线判定 `PASS/REGRESSION`，输出 S3 切片核心对照、状态翻转与 Top 10 退化/加速模型 | `python scripts/compare_gui_baselines.py --base base.json --cand cand.json --out diff.md` |
+| `scripts/run_l1_suite.py` | **L1 零插装基线**：`datadir_golden` 复制 + `ORCA_STARTUP_PROFILE=1`（`T_show`/`T_ready` 阶段拆解）+ 三档 CLI 切片（`small`/`multi`/`tree`） | `python scripts/run_l1_suite.py --exe <exe> --runs 3 --tag <tag>` |
+| `scripts/run_export_cli.py` | **100 模型无头 CLI 批量基线**：`--slice 1` 串行测加载+切片+导出，支持第三方 Bambu 3MF 临时副本 U1 标准化（热床居中 + 挤出机槽位映射） | `python scripts/run_export_cli.py --exe <exe> --models-dir <dir>` |
 
 辅助工具：`scripts/gen_samples.py`（样本生成/登记）、`scripts/gen_step_m8.py`（M8 STEP 生成）、`scripts/export_preset.py`（统一 preset 展开入库）、`scripts/probe_selectors.py`（换版本重标 UI）、`scripts/probe_step_import.py`（STEP 导入时序标定）、`scripts/calibrate_ocr.py`（OCR 精度标定）。
 
@@ -182,15 +195,17 @@ src/orca_perf/
   scenarios/  S1–S4、S5×6、S7×2（协议+注册表）
   stats/      中位数/P90/CV、黄红线、佐证终判
   report/     聚合、三层基线对比、飞书同步（占位）
-scripts/      run_trial / run_s5 / run_s7 / gen_samples / probe_selectors / calibrate_ocr
+scripts/      run_gui_baseline_100 / compare_gui_baselines / run_l1_suite / run_export_cli / run_trial / run_s5 / run_s7 / gen_samples
 cases/        只读样本库（models/ projects/ presets/）
-tests/        37 单测 + 门控集成（S1 端到端、S2→S3→S4 链）
-data/         runs/（原始数据）· baselines/ · reports/ · cache/
+tests/        离线单测 + 门控集成（S1 端到端、S2→S3→S4 链）
+data/         runs/（原始数据）· baselines/ · reports/ · cache/ · l1/
 ```
 
 ---
 
 ## 前提与待办
+
+后续计划与优先级见 [ROADMAP.md](ROADMAP.md)。
 
 | 项 | 说明 |
 |---|---|
@@ -198,7 +213,7 @@ data/         runs/（原始数据）· baselines/ · reports/ · cache/
 | RAMMap | 已装（`winget install --id Microsoft.Sysinternals.RAMMap`），`settings.yaml cold.rammap_exe` 已配置 |
 | PresentMon | 已装 Console 版（`winget install --id Intel.PresentMon.Console`），已配置路径；采样需管理员或 Performance Log Users 组 |
 | 环境整改 | 批次一基线前提：≥8GB 可用、虚拟显示器处置、Defender 白名单、高性能电源 |
-| 资产遗留 | M6 多盘待 Orca 一次性组装；M8 STEP 已生成入库；统一 preset 已入库；两台参考机（DESKTOP-HRD69UA / LAPTOP-52LF7VPH）指纹待真机采集 |
+| 资产遗留 | 模型已迁到模型仓库（见上）；统一 preset JSON 不在 git 中、执行机缺失，需 `scripts/export_preset.py` 生成；M6 主测盘号、M9 待补；DESKTOP-HRD69UA / LAPTOP-52LF7VPH 指纹待真机采集 |
 | 飞书同步 | 已建表并启用：<https://snapmaker.feishu.cn/base/H6Abb1nj7aYp3ssoZjDcWd0Lndf>（认证复用本机 lark-cli 会话） |
 
 ## 扩展（mac / linux / 更多场景）

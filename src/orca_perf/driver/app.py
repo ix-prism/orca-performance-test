@@ -952,6 +952,17 @@ def goto_prepare_tab(pid: int) -> None:
     _t.sleep(0.3)
 
 
+def _ensure_foreground(conn) -> None:
+    """主窗不在前台时置前（下拉弹层与 OCR 依赖窗口在前台）。"""
+    try:
+        import ctypes
+        main = _main_window(conn)
+        if ctypes.windll.user32.GetForegroundWindow() != main.handle:
+            _focus_main(conn)
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------------------
 # 项目配置归一化（项目类 3MF：Bambu 等机型 → 统一 Snapmaker U1）
 
@@ -1080,18 +1091,16 @@ def ensure_printer(pid: int, target: str = "Snapmaker U1",
     """把项目打印机切到 target、工艺切到 target_process（预置动作，计时窗口外）。
 
     项目类 3MF（Bambu 项目等）打开后打印机/工艺是项目自带配置；切片/导出前必须
-    归一化，否则口径不一致。实测要点（2026-11-26）：
+    归一化，否则口径不一致。实测要点（2026-11-26/27）：
     - 打印机/工艺下拉是自绘控件，弹层为顶层 panel（UIA 无内容）→ OCR 选项点击；
     - 切换会弹「放弃或保留更改」→ 选「放弃」；随后还可能弹配置迁移提示；
-    - 工艺在切换打印机后自动跟随，但不保证是统一 preset → 显式切换并等生效。
+    - 工艺在切换打印机后自动跟随，但不保证是统一 preset → 显式切换并等生效；
+    - strict=False（--allow-project-preset）时工艺切换失败保留项目工艺并写 warning。
 
     返回 {"changed", "process_changed", "printer", "process", "dialogs"}；
-    任一步未就绪抛 RuntimeError（预置失败，本轮作废，绝不带错配置切片）。
+    strict=True 时任一步未就绪抛 RuntimeError。
     """
     import time as _t
-    import pywinauto.mouse as mouse
-
-    from orca_perf.driver import ocr
 
     conn = _connect(pid)
     main_w = _focus_main(conn)

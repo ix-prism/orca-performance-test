@@ -156,3 +156,50 @@ def startup_milestones(log_path: Path, process_create_epoch: float) -> dict:
     if profile:
         out["profile"] = profile
     return out
+
+
+STARTUP_STEP_RE = re.compile(
+    r"\[StartupProfile\]\s+(?:phase=)?(?P<phase>\S+)\s+step=(?P<step>.+?)\s+"
+    r"step_ms=(?P<step_ms>\d+)\s+total_ms=(?P<total_ms>\d+)"
+)
+TREE_SUPPORT_RE = re.compile(r"Total time used creating Tree support[^\d]*(\d+(?:\.\d+)?)\s*ms", re.I)
+
+
+def parse_startup_profile(log_path: Path, process_start_dt: datetime) -> dict:
+    """解析 ORCA_STARTUP_PROFILE=1 日志，计算官方双里程碑（T_show / T_ready）与阶段拆解。
+
+    - T_show:  进程 StartTime 到 `main frame firstly shown` 的毫秒差；
+    - T_ready: 进程 StartTime 到 `finished post_init` 的毫秒差；
+    - stages:  [StartupProfile] 各 step 的 step_ms / total_ms 拆解。
+    """
+    lines = parse_file(log_path)
+    t_show_ms: float | None = None
+    t_ready_ms: float | None = None
+    stages: list[dict] = []
+    for ln in lines:
+        if t_show_ms is None and "main frame firstly shown" in ln.msg:
+            t_show_ms = round((ln.ts - process_start_dt).total_seconds() * 1000, 1)
+        if t_ready_ms is None and "finished post_init" in ln.msg:
+            t_ready_ms = round((ln.ts - process_start_dt).total_seconds() * 1000, 1)
+        m = STARTUP_STEP_RE.search(ln.msg)
+        if m:
+            stages.append({
+                "phase": m.group("phase"),
+                "step": m.group("step").strip(),
+                "step_ms": int(m.group("step_ms")),
+                "total_ms": int(m.group("total_ms")),
+            })
+    return {
+        "t_show_ms": t_show_ms,
+        "t_ready_ms": t_ready_ms,
+        "stages": stages,
+        "version": extract_version(lines),
+    }
+
+
+def parse_slice_log(text: str) -> dict:
+    """解析 CLI 切片日志中的关键分段耗时（如树状支撑创建时间）。"""
+    m = TREE_SUPPORT_RE.search(text or "")
+    return {
+        "tree_support_ms": float(m.group(1)) if m else None,
+    }
