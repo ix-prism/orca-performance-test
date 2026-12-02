@@ -35,7 +35,20 @@ python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/rep
 | 基线与判定 | `run.bat baseline --name v1 --run-ids <id,…>`<br>`run.bat compare --baseline data/baselines/v1.json` | 三层基线（v1/approved/candidate）＋黄红线判定 |
 | 单跑报告 | `run.bat report --run-ids <id,…> --out <文件>.html` | 自包含 MD/HTML：汇总、聚合统计、自检、事件、指标；不指定 --out 时打印 JSON 聚合 |
 | 飞书同步 | `run.bat sync --run-ids <id,…>`<br>`run.bat sync --baseline data/baselines/v1.json` | 需本机 lark-cli 登录；运行记录按 run_id、基线按 基线ID+场景+样本+设备 幂等 |
-| 回归自检 | `pytest tests/ -q`（37 项，不启动 Orca）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
+| 回归自检 | `pytest tests/ -q`（80+ 离线单测，不启动 Orca）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
+
+---
+
+## 批量基线与 L1 零插装工具（`scripts/`）
+
+在单场景引擎之外，针对发布包/便携包提供了直接可用的批量基线与对比脚本（默认读取 `ORCA_EXE_PATH` 或 `config/settings.yaml` 的 `exe_path`）：
+
+| 脚本 | 定位与能力 | 常用命令 |
+|---|---|---|
+| `scripts/run_gui_baseline_100.py` | **100 模型真实 GUI 全链基线**（纯 Win32 控件句柄状态机、零 OCR 计时；覆盖 S1 热启动、S2 打开工程、S3「切片单盘」、S4 纯 `*.gcode` 导出+刀路校验、全进程树 `Private Bytes` 峰值；支持 `--resume` 与 `--report-only`） | `python scripts/run_gui_baseline_100.py --exe <exe> --out-prefix data/reports/gui_v1`<br>断点续跑：`--resume`；仅重绘报告：`--report-only`；覆盖模型目录：`--models-dir <dir>` |
+| `scripts/compare_gui_baselines.py` | **双版本 GUI 基线 A/B 对比**：按 8%（耗时）/ 5%（内存）红线判定 `PASS/REGRESSION`，输出 S3 切片核心对照、状态翻转与 Top 10 退化/加速模型 | `python scripts/compare_gui_baselines.py --base base.json --cand cand.json --out diff.md` |
+| `scripts/run_l1_suite.py` | **L1 零插装基线**：`datadir_golden` 复制 + `ORCA_STARTUP_PROFILE=1`（`T_show`/`T_ready` 阶段拆解）+ 三档 CLI 切片（`small`/`multi`/`tree`） | `python scripts/run_l1_suite.py --exe <exe> --runs 3 --tag <tag>` |
+| `scripts/run_export_cli.py` | **100 模型无头 CLI 批量基线**：`--slice 1` 串行测加载+切片+导出，支持第三方 Bambu 3MF 临时副本 U1 标准化（热床居中 + 挤出机槽位映射） | `python scripts/run_export_cli.py --exe <exe> --models-dir <dir>` |
 
 辅助工具：`scripts/gen_samples.py`（样本生成/登记）、`scripts/gen_step_m8.py`（M8 STEP 生成）、`scripts/export_preset.py`（统一 preset 展开入库）、`scripts/probe_selectors.py`（换版本重标 UI）、`scripts/probe_step_import.py`（STEP 导入时序标定）、`scripts/calibrate_ocr.py`（OCR 精度标定）。
 
@@ -150,10 +163,10 @@ src/orca_perf/
   scenarios/  S1–S4、S5×6、S7×2（协议+注册表）
   stats/      中位数/P90/CV、黄红线、佐证终判
   report/     聚合、三层基线对比、飞书同步（占位）
-scripts/      run_trial / run_s5 / run_s7 / gen_samples / probe_selectors / calibrate_ocr
+scripts/      run_gui_baseline_100 / compare_gui_baselines / run_l1_suite / run_export_cli / run_trial / run_s5 / run_s7 / gen_samples
 cases/        只读样本库（models/ projects/ presets/）
-tests/        37 单测 + 门控集成（S1 端到端、S2→S3→S4 链）
-data/         runs/（原始数据）· baselines/ · reports/ · cache/
+tests/        离线单测 + 门控集成（S1 端到端、S2→S3→S4 链）
+data/         runs/（原始数据）· baselines/ · reports/ · cache/ · l1/
 ```
 
 ---
