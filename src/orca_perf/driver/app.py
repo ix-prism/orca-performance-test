@@ -88,59 +88,58 @@ def launch(exe_path: str, process_names: list[str], args: list[str] | None = Non
         except Exception:
             pass
 
+    from orca_perf.driver import win32gui as g
+
     t_visible = t_interactive = None
     startup_dialogs: list[str] = []
     deadline = time.perf_counter() + visible_timeout_s
     main_ready = False
     while time.perf_counter() < deadline:
-        # ① 处理阻塞弹窗：恢复→"否"
+        # ① 处理阻塞弹窗：恢复→"否"（纯 Win32 消息，不依赖前台）
         try:
             conn32 = _connect(pid, backend="win32", timeout=5)
-            for w in conn32.windows():
+            for w in g.safe_windows(conn32):
                 title = w.window_text() or ""
-                if "恢复" in title:
-                    for c in w.descendants():
-                        try:
-                            txt = (c.window_text() or "").strip()
-                            if txt in ("否", "No", "不恢复") or txt.rstrip("(&N)") == "否":
-                                c.click_input()
-                                startup_dialogs.append(f"恢复:{txt}")
-                                break
-                        except Exception:
-                            continue
+                if "恢复" in title and w.is_visible():
+                    clicked = g.click_dialog_btn(w, ("否", "No", "不恢复"))
+                    if clicked:
+                        startup_dialogs.append(f"恢复:{clicked}")
+            # ② Win32 主窗可见 + 「准备」控件启用（避免顶栏/主页未构造完就返回）
+            main_w = g.find_main_window(conn32)
+            if main_w is not None and main_w.is_visible():
+                if t_visible is None:
+                    t_visible = time.perf_counter()
+                prep = g.find_ctrl(main_w, "准备")
+                if prep is not None and prep.is_visible() and bool(g.u32.IsWindowEnabled(prep.handle)):
+                    if not any("恢复" in (w.window_text() or "") and w.is_visible() for w in g.safe_windows(conn32)):
+                        t_interactive = time.perf_counter()
+                        main_ready = True
+                        break
         except Exception:
             pass
-        # ② 主窗是否就绪（有标题且含 Orca）
-        try:
-            from pywinauto import Application as _App
-            conn = _App("uia").connect(process=pid, timeout=5)
-            for w in conn.windows():
-                t = w.window_text() or ""
-                if "Orca" in t:
-                    main_ready = True
-                    break
-        except Exception:
-            pass
+        # ③ 非中文界面兜底：已见到主窗口 5s 后按 UIA 标题判定就绪
+        if t_visible is not None and (time.perf_counter() - t_visible) > 5.0:
+            try:
+                from pywinauto import Application as _App
+                conn = _App("uia").connect(process=pid, timeout=5)
+                for w in conn.windows():
+                    t = w.window_text() or ""
+                    if "Orca" in t:
+                        t_interactive = time.perf_counter()
+                        main_ready = True
+                        break
+            except Exception:
+                pass
         if main_ready:
             break
         time.sleep(0.3)
 
-    if main_ready:
-        try:
-            from pywinauto import Application as _App
-            app = _App("uia").connect(process=pid, timeout=10)
-            win = app.window(title_re=title_re)
-            win.wait("visible ready", timeout=max(5, deadline - time.perf_counter()))
-            t_visible = time.perf_counter()
-            try:
-                win.set_focus()
-            except Exception:
-                pass
-            t_interactive = time.perf_counter()
-        except Exception:
-            t_visible = t_interactive = time.perf_counter()
-    else:
+    if not main_ready:
         raise RuntimeError(f"{visible_timeout_s}s 内主窗口未就绪（弹窗处理记录: {startup_dialogs}）")
+    if t_visible is None:
+        t_visible = time.perf_counter()
+    if t_interactive is None:
+        t_interactive = time.perf_counter()
 
     lr = LaunchResult(pid=pid, t_start=t0, t_visible=t_visible,
                       t_interactive=t_interactive, log_path_hint=None,

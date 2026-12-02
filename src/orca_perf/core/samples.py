@@ -97,9 +97,10 @@ def verify_library() -> list[dict]:
     登记表里的统一 preset 同表校验（方案 4.2：preset 哈希防参数漂移）。
     """
     results = []
-    for sid in get_samples()["samples"]:
+    for sid, entry in get_samples()["samples"].items():
+        is_optional = (not entry.get("repo_path")) and (entry.get("sha256") is None)
         row = {"sample": sid, "registered": True, "exists": False,
-               "sha256_ok": None, "detail": ""}
+               "sha256_ok": None, "optional": is_optional, "detail": ""}
         try:
             e = resolve_sample(sid)
             row["exists"] = e.path is not None
@@ -121,17 +122,19 @@ def verify_library() -> list[dict]:
 def _verify_preset() -> dict:
     """校验登记表 preset 节（方案 4.2：统一 preset 哈希防参数漂移）。"""
     row = {"sample": "preset", "registered": False, "exists": False,
-           "sha256_ok": None, "detail": ""}
+           "sha256_ok": None, "optional": False, "detail": ""}
     reg = get_samples().get("preset") or {}
     raw = reg.get("path")
     if not raw:
+        row["optional"] = True
         row["detail"] = "未登记 preset（samples.yaml preset.path）"
         return row
     row["registered"] = True
     path = Path(raw) if Path(raw).is_absolute() else PROJECT_ROOT / raw
     row["exists"] = path.exists()
     if not path.exists():
-        row["detail"] = f"preset 文件不存在: {path}"
+        row["optional"] = True
+        row["detail"] = f"preset 文件不存在（可选；可运行 python scripts/export_preset.py 生成）: {path}"
         return row
     expect = reg.get("sha256")
     if not expect:

@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import ctypes
+import sys
 import time
 from pathlib import Path
 
@@ -104,15 +106,22 @@ def wait_file_write_complete(path: Path, timeout_s: int,
     last_size, last_change = -1, time.perf_counter()
     existed = False
     while time.perf_counter() < deadline:
-        if path.exists():
-            existed = True
+        try:
             size = path.stat().st_size
-            if size != last_size:
-                last_size, last_change = size, time.perf_counter()
-            stable_for = time.perf_counter() - last_change
-            if size > 0 and stable_for >= min_stable_s and not _file_locked(path):
-                # 返回最后一次写入完成的时刻（剔除 min_stable_s 稳态确认等待）
-                return last_change
+        except FileNotFoundError:
+            last_size = -1
+            time.sleep(poll_s)
+            continue
+        except OSError:
+            time.sleep(poll_s)
+            continue
+        existed = True
+        if size != last_size:
+            last_size, last_change = size, time.perf_counter()
+        stable_for = time.perf_counter() - last_change
+        if size > 0 and stable_for >= min_stable_s and not _file_locked(path) and path.exists():
+            # 返回最后一次写入完成的时刻（剔除 min_stable_s 稳态确认等待）
+            return last_change
         time.sleep(poll_s)
     raise TimeoutError_(
         f"等待文件写入完成超时 {timeout_s}s（existed={existed}, last_size={last_size}）"
@@ -120,7 +129,31 @@ def wait_file_write_complete(path: Path, timeout_s: int,
 
 
 def _file_locked(path: Path) -> bool:
-    """Windows 下探测文件是否仍被写入方持有（尝试独占打开）。"""
+    """Windows 下用 dwShareMode=0 独占打开探测文件是否仍被写入方持有。"""
+    if sys.platform == "win32":
+        from ctypes import wintypes as wt
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.argtypes = [
+            wt.LPCWSTR, wt.DWORD, wt.DWORD, wt.LPVOID, wt.DWORD, wt.DWORD, wt.HANDLE,
+        ]
+        k32.CreateFileW.restype = wt.HANDLE
+        k32.CloseHandle.argtypes = [wt.HANDLE]
+        k32.CloseHandle.restype = wt.BOOL
+
+        GENERIC_READ = 0x80000000
+        GENERIC_WRITE = 0x40000000
+        OPEN_EXISTING = 3
+        FILE_ATTRIBUTE_NORMAL = 0x80
+        INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+        h = k32.CreateFileW(
+            str(path), GENERIC_READ | GENERIC_WRITE, 0, None, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, None
+        )
+        if h == INVALID_HANDLE_VALUE:
+            return True
+        k32.CloseHandle(h)
+        return False
     try:
         with open(path, "ab"):
             return False

@@ -42,6 +42,11 @@ u32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
 u32.GetWindowThreadProcessId.restype = wt.DWORD
 u32.FindWindowW.argtypes = [wt.LPCWSTR, wt.LPCWSTR]
 u32.FindWindowW.restype = wt.HWND
+u32.IsZoomed.argtypes = [wt.HWND]
+u32.IsZoomed.restype = wt.BOOL
+u32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+u32.ShowWindow.restype = wt.BOOL
+SW_MAXIMIZE = 3
 gdi32.CreateCompatibleDC.argtypes = [wt.HDC]
 gdi32.CreateCompatibleDC.restype = wt.HDC
 gdi32.CreateCompatibleBitmap.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int]
@@ -314,15 +319,23 @@ def scan_dialogs(conn, log: list[str], ignore_titles: tuple[str, ...] = ()) -> s
                 continue
             if "内存占用预警" in title or "Memory" in title:
                 b = click_dialog_btn(w, ("继续", "继续切片", "忽略", "知道了", "确定", "确认", "OK", "Continue",
-                                         "Ignore", "关闭"))
+                                         "Ignore"))
                 if not b:
                     try:
-                        w.close()
-                        b = "close()"
+                        im = grab_hwnd(w.handle)
+                        if im is not None:
+                            for text, box in ocr_image(im):
+                                t_clean = text.strip().replace(" ", "")
+                                if any(k in t_clean for k in ("继续切片", "继续", "忽略", "确定", "确认", "OK", "Continue")):
+                                    post_click(w.handle, (box[0] + box[2]) // 2, (box[1] + box[3]) // 2)
+                                    b = f"ocr:{text.strip()}"
+                                    break
                     except Exception:
-                        b = None
-                if b:
-                    log.append(f"{title}->{b}")
+                        pass
+                if not b:
+                    u32.PostMessageW(w.handle, WM_KEYDOWN, VK_RETURN, 0)
+                    b = "enter"
+                log.append(f"{title}->{b}")
                 continue
             if "放弃或保留" in title or "Discard" in title:
                 if (b := click_dialog_btn(w, ("放弃", "Discard", "否"))):
@@ -404,15 +417,29 @@ def open_project_dialog(conn, main_w, pid: int, timeout_s: float = 5.0):
     raise GuiStepError("S2_load", "「选择一个文件」对话框未出现（文件菜单消息点击与 Ctrl+O 均失败）")
 
 
+def ensure_maximized(main_w) -> bool:
+    """若主窗口未最大化则通过 Win32 ShowWindow(SW_MAXIMIZE) 最大化，返回是否触发了最大化。"""
+    if main_w is None:
+        return False
+    if not bool(u32.IsZoomed(main_w.handle)):
+        u32.ShowWindow(main_w.handle, SW_MAXIMIZE)
+        time.sleep(0.4)
+        _FILE_MENU_XY.clear()
+        return True
+    return False
+
+
 def _open_dialog_via_menu(conn, main_w, pid: int, timeout_s: float, attempts: int = 3):
+    ensure_maximized(main_w)
     prep = find_ctrl(main_w, "准备")
     if prep is not None:
         click(prep)
         time.sleep(0.7)
     for _ in range(attempts):
-        topbar = next((c for c in safe_descendants(main_w)
-                       if c.is_visible() and c.rectangle().bottom < main_w.rectangle().top + 120
-                       and (c.window_text() or "") == "control"), None)
+        cands = [c for c in safe_descendants(main_w)
+                 if c.is_visible() and c.rectangle().bottom < main_w.rectangle().top + 120
+                 and (c.window_text() or "") == "control"]
+        topbar = min(cands, key=lambda c: c.rectangle().top) if cands else None
         if topbar is None:
             time.sleep(0.5)
             continue

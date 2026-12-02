@@ -177,7 +177,11 @@ def collect_environment() -> dict:
     env: dict = {"displays": [], "power_plan": ""}
     try:
         r = subprocess.run(["powercfg", "/getactivescheme"], capture_output=True, timeout=15)
-        env["power_plan"] = r.stdout.decode("mbcs", "replace").strip().split(":", 1)[-1].strip()
+        try:
+            raw_out = r.stdout.decode("utf-8")
+        except UnicodeDecodeError:
+            raw_out = r.stdout.decode("mbcs", "replace")
+        env["power_plan"] = raw_out.strip().split(":", 1)[-1].strip()
     except Exception:
         pass
     try:

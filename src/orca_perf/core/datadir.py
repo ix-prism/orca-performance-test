@@ -58,9 +58,10 @@ REQUIRED_CONF: dict = {
 }
 
 NOISE_APP_KEYS: dict = {
-    "sync_system_preset": False,   # 启动时联网同步系统预设
-    "sync_user_preset": False,     # 用户预设云同步
-    "auto_check_update": False,    # 启动时检查更新
+    "sync_system_preset": False,       # 启动时联网同步系统预设
+    "sync_user_preset": False,         # 用户预设云同步
+    "auto_check_update": False,        # 启动时检查更新
+    "show_memory_usage_warning": False,  # 禁止高面数模型如 M4 切片期间弹出阻断性内存预警框
 }
 
 PATH_KEYS_LEFT_DEFAULT = [
@@ -105,9 +106,15 @@ def build_golden(golden_dir: Path, exe_path: str, process_names: list[str], warm
     warm_info = None
     if warm:
         from orca_perf.driver import app as dapp
+        from orca_perf.driver import win32gui as g
         t0 = time.perf_counter()
         lr = dapp.launch(exe_path, process_names, args=["--datadir", str(golden_dir)], use_golden=False)
-        time.sleep(3.0)
+        try:
+            conn = dapp._connect(lr.pid, backend="win32", timeout=5)
+            g.ensure_maximized(g.find_main_window(conn))
+        except Exception:
+            pass
+        time.sleep(2.0)
         dapp.quit_orca(lr.pid, graceful_s=30)
         warm_info = {"startup_dialogs": lr.startup_dialogs or [], "seconds": round(time.perf_counter() - t0, 1)}
     conf = read_conf(golden_dir)

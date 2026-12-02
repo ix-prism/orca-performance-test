@@ -37,12 +37,12 @@ class PrecheckReport:
         return "\n".join(lines)
 
 
-def _check_interactive_session() -> PrecheckItem:
+def _check_interactive_session(require_foreground: bool = False) -> PrecheckItem:
     """桌面会话可交互检查：锁屏/RDP 断开时 GUI 自动化不可用。
 
     GetForegroundWindow()==0 或截屏 BitBlt 被拒（WinError 5）是会话锁定的
-    典型信号——此时按键会丢失、OCR 取不到画面，任何启动/加载计时都无意义，
-    必须中止本轮而非产出脏数据。
+    典型信号；但若输入桌面仍为 Default（纯 Win32 HWND 消息驱动 S1–S4 可用），
+    仅当 require_foreground=True（SendInput/S7 帧率类场景）才按拦截失败处理。
     """
     try:
         import ctypes
@@ -55,8 +55,12 @@ def _check_interactive_session() -> PrecheckItem:
                                 f"输入桌面为 {desk or '不可访问'}（锁屏/UAC 安全桌面），先解锁到桌面")
         fg = ctypes.windll.user32.GetForegroundWindow()
         if fg == 0:
+            if require_foreground:
+                return PrecheckItem("桌面会话", False,
+                                    "无前台窗口（SendInput/S7 帧率场景需前台交互）", blocking=True)
             return PrecheckItem("桌面会话", False,
-                                "无前台窗口（锁屏或远程会话断开），GUI 自动化不可用")
+                                "输入桌面 Default，无前台窗口（纯 Win32 消息场景可用；SendInput/S7 需前台）",
+                                blocking=False)
         pid = ctypes.c_ulong()
         ctypes.windll.user32.GetWindowThreadProcessId(fg, ctypes.byref(pid))
         try:
@@ -157,14 +161,15 @@ def _check_presentmon() -> PrecheckItem:
 
 def run(process_names: list[str], workdir: str = ".",
         min_free_mem_gb: float | None = None,
-        allow_pids: set[int] | None = None) -> PrecheckReport:
+        allow_pids: set[int] | None = None,
+        require_foreground: bool = False) -> PrecheckReport:
     """执行自检并返回报告；不通过时由调用方中止本轮。
 
     min_free_mem_gb：梯度等故意压内存的场景放宽可用内存阈值（方案 5.6）。
     """
     report = PrecheckReport(
         items=[
-            _check_interactive_session(),
+            _check_interactive_session(require_foreground=require_foreground),
             _check_ac_power(),
             _check_free_mem(min_free_mem_gb),
             _check_disk(workdir),

@@ -162,6 +162,9 @@ def cmd_suite(args) -> int:
     from orca_perf.driver.input_drive import wait_unlocked
     lock_wait_s = float(getattr(args, "lock_wait_min", 60)) * 60
     aborted = ""
+    if scen != "S1" and s.datadir_mode == "golden_copy" and not (s.golden_datadir / "Snapmaker_Orca.conf").is_file():
+        print(f"黄金 datadir 不存在：{s.golden_datadir}，请先执行 `run.bat golden --exe <exe>` 生成", file=sys.stderr)
+        return 2
     for name, path, i in plan:
         if not wait_unlocked(lock_wait_s, log=lambda m: print(m, flush=True)):
             aborted = f"桌面锁定超过 {lock_wait_s / 60:.0f} 分钟，整批中止（剩余轮次未执行）"
@@ -687,7 +690,12 @@ def cmd_retest(args) -> int:
                                  cv_limit_pct=float(sizes.get("cv_retest_pct", 10)))
     base_doc["baseline_id"] = "retest-baseline-side"
     table = bl.dual_compare(cand_rows, base_doc, None, s.thresholds, floor_n=sizes.get("screening", 5))
-    md = bl.format_report(table, base_doc, None, {"version": "候选侧", "build_id": "", "fingerprint_id": ""})
+    builds = {b: v for r in cand_rows for b, v in (r.get("builds") or {}).items()}
+    fps = sorted({f for r in cand_rows for f in r.get("fingerprint_ids", [])})
+    ident = dict(next(iter(builds.values()), {})) if len(builds) == 1 else {"version": f"mixed({len(builds)})"}
+    ident["build_id"] = next(iter(builds)) if len(builds) == 1 else "mixed"
+    ident["fingerprint_id"] = ",".join(fps)
+    md = bl.format_report(table, base_doc, None, ident)
     md = md.replace("vs 上一批准", "vs 基线侧（交替复测）")
     print(md)
     out = s.data_root / "reports" / f"retest_{_t.strftime('%Y%m%d_%H%M%S')}.md"
@@ -719,10 +727,11 @@ def cmd_samples(args) -> int:
     rows = verify_library()
     bad = 0
     for r in rows:
-        flag = "OK " if (r["exists"] and r["sha256_ok"] is not False) else "..."
+        is_opt_missing = bool(r.get("optional")) and not r["exists"]
+        flag = "OPT" if is_opt_missing else ("OK " if (r["exists"] and r["sha256_ok"] is not False) else "...")
         print(f"{flag} {r['sample']}: exists={r['exists']} "
               f"sha256={r['sha256_ok']} {r['detail']}")
-        if not r["exists"] or r["sha256_ok"] is False:
+        if r["sha256_ok"] is False or (not r["exists"] and not r.get("optional")):
             bad += 1
     return 1 if (bad and args.verify) else 0
 
@@ -813,6 +822,7 @@ def main(argv=None) -> int:
 
     gd = sub.add_parser("golden", help="生成/重建黄金 datadir（每次启动复制其副本作 --datadir）")
     gd.add_argument("--no-warm", action="store_true", help="只写配置，不预热启动一次")
+    gd.add_argument("--exe", default=None, help="覆盖 settings.yaml 的被测 exe")
     gd.set_defaults(func=cmd_golden)
 
     fp = sub.add_parser("fingerprint")
@@ -832,6 +842,7 @@ def main(argv=None) -> int:
                     help="可用内存门槛（冒烟调试可放宽到 3.0；正式基线保持默认）")
     s1.add_argument("--device", default="")
     s1.add_argument("--operator", default="")
+    s1.add_argument("--exe", default=None, help="覆盖 settings.yaml 的被测 exe")
     s1.set_defaults(func=cmd_run_s1)
 
     rep = sub.add_parser("report")

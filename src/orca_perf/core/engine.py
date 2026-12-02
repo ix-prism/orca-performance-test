@@ -86,7 +86,8 @@ class Engine:
         target_pid = (params or {}).get("pid")
         pre = precheck.run(self.s.process_names,
                            min_free_mem_gb=(params or {}).get("min_free_mem_gb"),
-                           allow_pids={int(target_pid)} if target_pid else None)
+                           allow_pids={int(target_pid)} if target_pid else None,
+                           require_foreground=(scenario_id in ("S7_FPS", "S5_RENDER")))
         drift = envfp.check_drift(fp, get_devices())
         meta = RunMeta(store.run_id, scenario_id,
                        (params or {}).get("sample"), cache_mode.value, repeat_index,
