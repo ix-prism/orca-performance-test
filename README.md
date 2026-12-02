@@ -54,7 +54,6 @@ M1–M4 / M6 / M7 / MB 是真实 3MF 工程（来自 100 个真实用例全集�
 | **交替复测** | `run.bat retest --baseline-exe <旧包> --candidate-exe <新包> --scenario S2 --models <模型> -n 5` | 黄线 / RETEST 时用：两包 ABAB（每轮交换先后）各跑 n 次后直接对比 |
 | 测指定包 | `run`/`suite`/`fps-suite` 加 `--exe <snapmaker-orca.exe>` | 覆盖 settings.yaml 的被测包；`meta.orca_version` 记版本、`build_id`（exe+主 DLL 哈希）、渠道/安装方式（settings `orca.channel` / `orca.install_method`）、flavor（release / bridge） |
 | 单跑报告 | `run.bat report --run-ids <id,…> --out <文件>.html` | 自包含 MD/HTML：汇总、聚合统计、自检、事件、指标；不指定 --out 时打印 JSON 聚合 |
-| 飞书同步 | `run.bat sync --run-ids <id,…>`<br>`run.bat sync --baseline data/baselines/v1.json` | 需本机 lark-cli 登录；运行记录按 run_id、基线按 基线ID+场景+样本+设备 幂等 |
 | 回归自检 | `pytest tests/ -q`（130+ 离线单测，不启动 Orca；SSH / Session 0 下也能跑）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
 
 ---
@@ -122,7 +121,6 @@ python scripts/run_trial.py        # → data/reports/试采报告_*.md
 | S6 对话框 | ⏸ 批次三 | 低优先级 |
 | S7 长稳 / 帧率 | ✅ / ✅ | 长稳 30 轮约 2–3h；帧率 PresentMon 2.x，PresentMon 无帧时（X99：NVIDIA OpenGL 窗口化）自动改用 ETW Present 帧源 |
 | 判定链路 | ✅ | 黄线观察区红线、小样本 P90 复测、资源佐证终判 |
-| 飞书同步 | ✅ | 多维表格（运行记录/基线汇总）；run_id 幂等 upsert，本地 `synced.flag` 支持断网补传 |
 
 ---
 
@@ -214,7 +212,7 @@ src/orca_perf/
   core/       引擎/落盘/冷态/工作量证明/样本库
   scenarios/  S1–S4、S5×6、S7×2（协议+注册表）
   stats/      中位数/P90/CV、黄红线、佐证终判
-  report/     聚合、三层基线对比、飞书同步（占位）
+  report/     聚合、三层基线对比
 scripts/      run_gui_baseline_100 / compare_gui_baselines / run_l1_suite / run_export_cli / run_trial / run_s5 / run_s7 / gen_samples
 cases/        旧样本目录说明（模型正本已迁到 ../3mf-test-models；presets/ 待补）
 tests/        离线单测 + 门控集成（S1 端到端、S2→S3→S4 链）
@@ -234,7 +232,6 @@ data/         runs/（原始数据）· baselines/ · reports/ · cache/ · l1/
 | PresentMon | 已装 Console 版（`winget install --id Intel.PresentMon.Console`），已配置路径；采样需管理员或 Performance Log Users 组 |
 | 环境整改 | 批次一基线前提：≥8GB 可用、虚拟显示器处置、Defender 白名单、高性能电源 |
 | 资产遗留 | 模型已迁到模型仓库（见上）；统一 preset JSON 不在 git 中、执行机缺失，需 `scripts/export_preset.py` 生成；M6 主测盘号、M9 待补；DESKTOP-HRD69UA / LAPTOP-52LF7VPH 指纹待真机采集 |
-| 飞书同步 | 已建表并启用：<https://snapmaker.feishu.cn/base/H6Abb1nj7aYp3ssoZjDcWd0Lndf>（认证复用本机 lark-cli 会话） |
 
 ## 扩展（mac / linux / 更多场景）
 
