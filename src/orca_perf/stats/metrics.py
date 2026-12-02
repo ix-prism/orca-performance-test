@@ -20,12 +20,21 @@ def median(xs: list[float]) -> float:
 
 def p90_nearest_rank(xs: list[float]) -> float:
     """最近秩法 P90：ceil(0.9*n) 位置的次序统计量。n=5 时即最慢单次。"""
+    return percentile_nearest_rank(xs, 0.90)
+
+
+def p95_nearest_rank(xs: list[float]) -> float:
+    """最近秩法 P95：ceil(0.95*n) 位置的次序统计量。n=10 时即最慢单次。"""
+    return percentile_nearest_rank(xs, 0.95)
+
+
+def percentile_nearest_rank(xs: list[float], q: float) -> float:
     s = sorted(xs)
     n = len(s)
     if n == 0:
-        raise ValueError("p90 of empty")
-    rank = math.ceil(0.9 * n)          # 1-based
-    return s[rank - 1]
+        raise ValueError("percentile of empty")
+    rank = max(1, math.ceil(q * n))     # 1-based
+    return s[min(n - 1, rank - 1)]
 
 
 def mean(xs: list[float]) -> float:
@@ -62,6 +71,11 @@ class Summary:
     cv: float
     minimum: float
     maximum: float
+    p95: float = 0.0
+
+    @property
+    def spread(self) -> float:
+        return self.maximum - self.minimum
 
     @property
     def cv_pct(self) -> float:
@@ -79,5 +93,5 @@ def summarize(xs: list[float]) -> Summary:
         raw=list(xs), n=len(xs),
         median=median(xs), p90=p90_nearest_rank(xs),
         mean=mean(xs), std=std_sample(xs), cv=cv(xs),
-        minimum=min(xs), maximum=max(xs),
+        minimum=min(xs), maximum=max(xs), p95=p95_nearest_rank(xs),
     )

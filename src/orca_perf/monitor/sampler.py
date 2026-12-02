@@ -32,6 +32,7 @@ class Sample:
     handles: int
     read_mb_s: float      # 磁盘读速率（进程级差分）
     write_mb_s: float
+    private_mb: float = 0.0  # Private Bytes（文档规定内存口径）
 
 
 class ProcessSampler:
@@ -61,7 +62,7 @@ class ProcessSampler:
 
     def _sample_once(self) -> Sample | None:
         cpu = 0.0
-        ws = commit = 0.0
+        ws = commit = priv = 0.0
         threads = handles = 0
         read_b = write_b = 0
         now = time.time()
@@ -84,6 +85,7 @@ class ProcessSampler:
                     mi = p.memory_info()
                     ws += mi.rss
                     commit += mi.vms
+                    priv += getattr(mi, "private", 0) or mi.vms
                     threads += p.num_threads()
                     handles += p.num_handles() if psutil.WINDOWS else 0
                     io = p.io_counters()
@@ -108,6 +110,7 @@ class ProcessSampler:
             ws_mb=round(ws / 1024 / 1024, 1), commit_mb=round(commit / 1024 / 1024, 1),
             threads=threads, handles=handles,
             read_mb_s=round(read_mb_s, 2), write_mb_s=round(write_mb_s, 2),
+            private_mb=round(priv / 1024 / 1024, 1),
         )
 
     def _loop(self) -> None:
@@ -185,6 +188,7 @@ def summarize_samples(samples: list[Sample]) -> dict:
         "n": len(samples),
         "cpu_peak_pct": peak("cpu_pct"), "cpu_mean_pct": round(mean("cpu_pct"), 2),
         "ws_peak_mb": peak("ws_mb"), "ws_mean_mb": round(mean("ws_mb"), 1),
+        "private_peak_mb": peak("private_mb"), "private_mean_mb": round(mean("private_mb"), 1),
         "commit_peak_mb": peak("commit_mb"),
         "threads_peak": peak("threads"), "handles_peak": peak("handles"),
         "read_mb_s_peak": peak("read_mb_s"), "write_mb_s_peak": peak("write_mb_s"),

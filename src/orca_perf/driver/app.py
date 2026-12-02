@@ -857,6 +857,17 @@ def goto_prepare_tab(pid: int) -> None:
     _t.sleep(0.3)
 
 
+def _ensure_foreground(conn) -> None:
+    """主窗不在前台时置前（下拉弹层与 OCR 依赖窗口在前台）。"""
+    try:
+        import ctypes
+        main = _main_window(conn)
+        if ctypes.windll.user32.GetForegroundWindow() != main.handle:
+            _focus_main(conn)
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------------------
 # 项目配置归一化（项目类 3MF：Bambu 等机型 → 统一 Snapmaker U1）
 
@@ -874,60 +885,115 @@ def _find_dropdown(main_w, pred) -> object | None:
     return None
 
 
-def _select_dropdown(conn, ctl, target: str) -> bool:
-    """在自绘下拉（panel 弹层）里按 OCR 文本选中目标项。"""
-    import time as _t
+def _norm_label(s: str) -> str:
+    """OCR/控件文本归一化：全角标点转半角、去空格、小写。"""
+    for a, b in (("．", "."), ("（", "("), ("）", ")"), ("，", ","),
+                 ("：", ":"), ("＇", "'"), ("　", ""), (" ", "")):
+        s = s.replace(a, b)
+    return s.lower()
+
+
+def _label_key(s: str) -> str:
+    """标签匹配键：归一化后去掉括号后缀（喷嘴/项目名不参与匹配）。"""
+    return _norm_label(s).split("(")[0]
+
+
+def _click_text_ocr(conn, needle: str) -> bool:
+    """OCR 定位屏幕文本并点击（UIA 坐标不可靠时的降级路径）。"""
     import pywinauto.mouse as mouse
 
     from orca_perf.driver import ocr
 
     try:
-        ctl.click_input()
-    except Exception as e:
-        print(f"    [dropdown] 点击失败: {e}", flush=True)
-        return False
-    _t.sleep(0.8)
-    panels = [w for w in conn.windows()
-              if (w.window_text() or "") == "panel" and w.is_visible()]
-    print(f"    [dropdown] 当前={ctl.window_text()[:36]!r} panel数={len(panels)}", flush=True)
-    if not panels:
-        return False
-    panel = panels[-1]
-    pr = panel.rectangle()
-    img = ocr.grab({"left": pr.left, "top": pr.top,
-                    "width": pr.right - pr.left, "height": pr.bottom - pr.top})
-    texts = ocr.get_engine().recognize(img)
-    want = target.replace(" ", "").lower()
-    hit = next(((t, b) for t, b in texts if want in t.replace(" ", "").lower()), None)
-    print(f"    [dropdown] panel={pr.left},{pr.top},{pr.right},{pr.bottom} "
-          f"OCR={[t for t, _ in texts][:10]}", flush=True)
-    if hit is None:
-        return False
-    t, (l, top, r, b) = hit
-    cx, cy = pr.left + (l + r) // 2, pr.top + (top + b) // 2
-    print(f"    [dropdown] 命中 {t!r} -> click({cx},{cy})", flush=True)
-    mouse.click(button="left", coords=(cx, cy))
-    return True
+        img = ocr.grab()
+        for text, (l, top, r, b) in ocr.get_engine().recognize(img):
+            if needle in _norm_label(text):
+                mouse.click(button="left", coords=((l + r) // 2, (top + b) // 2))
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _select_dropdown(conn, ctl, target: str) -> bool:
+    """在自绘下拉（panel 弹层）里按 OCR 文本选中目标项（含重试与前台/OCR 兜底）。"""
+    import time as _t
+    import pywinauto.keyboard as kb
+    import pywinauto.mouse as mouse
+
+    from orca_perf.driver import ocr
+
+    want = _label_key(target)
+    for attempt in range(1, 4):
+        _handle_project_dialogs(conn, [])
+        _ensure_foreground(conn)
+        _t.sleep(0.2)
+        try:
+            if attempt == 1:
+                ctl.click_input()
+            else:
+                if not _click_text_ocr(conn, "@snapmakeru1"):
+                    ctl.click_input()
+        except Exception as e:
+            print(f"    [dropdown] 点击失败(第{attempt}次): {e}", flush=True)
+            _t.sleep(0.5)
+            continue
+        panel = None
+        dl = _t.perf_counter() + 2.5
+        while _t.perf_counter() < dl:
+            _handle_project_dialogs(conn, [])
+            panels = [w for w in conn.windows()
+                      if (w.window_text() or "") == "panel" and w.is_visible()]
+            if panels:
+                panel = panels[-1]
+                break
+            _t.sleep(0.2)
+        if panel is None:
+            try:
+                rc = ctl.rectangle()
+                where = f"{rc.left},{rc.top},{rc.right},{rc.bottom}"
+            except Exception:
+                where = "?"
+            print(f"    [dropdown] 第{attempt}次未见 panel（当前="
+                  f"{ctl.window_text()[:32]!r} rect={where}）", flush=True)
+            continue
+        pr = panel.rectangle()
+        img = ocr.grab({"left": pr.left, "top": pr.top,
+                        "width": pr.right - pr.left, "height": pr.bottom - pr.top})
+        texts = ocr.get_engine().recognize(img)
+        hit = next(((t, b) for t, b in texts if want in _label_key(t)), None)
+        print(f"    [dropdown] 第{attempt}次 panel={pr.left},{pr.top},{pr.right},"
+              f"{pr.bottom} OCR={[t for t, _ in texts][:8]} hit={hit[0][:32] if hit else None}",
+              flush=True)
+        if hit is not None:
+            _, (l, top, r, b) = hit
+            cx, cy = pr.left + (l + r) // 2, pr.top + (top + b) // 2
+            mouse.click(button="left", coords=(cx, cy))
+            return True
+        try:
+            kb.send_keys("{ESC}")
+        except Exception:
+            pass
+        _t.sleep(0.4)
+    return False
 
 
 def ensure_printer(pid: int, target: str = "Snapmaker U1",
                    target_process: str = "0.20mm Standard @Snapmaker U1 (0.4 nozzle)",
-                   timeout_s: float = 25.0) -> dict:
+                   timeout_s: float = 25.0, strict: bool = True) -> dict:
     """把项目打印机切到 target、工艺切到 target_process（预置动作，计时窗口外）。
 
     项目类 3MF（Bambu 项目等）打开后打印机/工艺是项目自带配置；切片/导出前必须
-    归一化，否则口径不一致。实测要点（2026-11-26）：
+    归一化，否则口径不一致。实测要点（2026-11-26/27）：
     - 打印机/工艺下拉是自绘控件，弹层为顶层 panel（UIA 无内容）→ OCR 选项点击；
     - 切换会弹「放弃或保留更改」→ 选「放弃」；随后还可能弹配置迁移提示；
-    - 工艺在切换打印机后自动跟随，但不保证是统一 preset → 显式切换并等生效。
+    - 工艺在切换打印机后自动跟随，但不保证是统一 preset → 显式切换并等生效；
+    - strict=False（--allow-project-preset）时工艺切换失败保留项目工艺并写 warning。
 
     返回 {"changed", "process_changed", "printer", "process", "dialogs"}；
-    任一步未就绪抛 RuntimeError（预置失败，本轮作废，绝不带错配置切片）。
+    strict=True 时任一步未就绪抛 RuntimeError。
     """
     import time as _t
-    import pywinauto.mouse as mouse
-
-    from orca_perf.driver import ocr
 
     conn = _connect(pid)
     main_w = _focus_main(conn)
@@ -990,12 +1056,17 @@ def ensure_printer(pid: int, target: str = "Snapmaker U1",
 
     pc = _process_ctl()
     process_changed = False
-    if pc is not None and target_process.replace(" ", "").lower() not in             (pc.window_text() or "").replace(" ", "").lower():
+    proc_key = _label_key(target_process)
+    if pc is not None and proc_key not in _norm_label(pc.window_text() or ""):
         if _select_dropdown(conn, pc, target_process):
             process_changed = True
-    if not _wait(lambda pr, ps: target_process.replace(" ", "").lower()
-                 in ps.replace(" ", "").lower()):
-        raise RuntimeError(f"工艺未切换成功（当前 {state['process']!r}）")
+    if not _wait(lambda pr, ps: proc_key in _norm_label(ps)):
+        if strict:
+            raise RuntimeError(f"工艺未切换成功（当前 {state['process']!r}）")
+        return {"changed": changed, "process_changed": process_changed,
+                "printer": state["printer"], "process": state["process"],
+                "dialogs": extra_dialogs,
+                "warning": f"工艺非统一 preset（保持项目值 {state['process']!r}）"}
     return {"changed": changed, "process_changed": process_changed,
             "printer": state["printer"], "process": state["process"],
             "dialogs": extra_dialogs}

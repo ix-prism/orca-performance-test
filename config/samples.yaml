@@ -14,7 +14,7 @@ samples:
     sha256: null
     main_plate: null          # TODO: 指定主测非空盘盘号（防空盘假快）
     expected_objects: null    # TODO: 预期可打印对象数（每轮核对）
-  M7: {name: 满盘工程,    spec: "单盘摆满 30+ 小件（铺满全盘）", formats: [3MF],    path: "cases/projects/M7_fullplate.3mf", sha256: "ec83d45ef09a9fbe9420022ad53eeee3c1ae6f6bcf63cf0f3720c3b6109cd23d", faces: 100352}
+  M7: {name: 满盘工程,    spec: "单盘摆满 30+ 小件（铺满全盘）", formats: [3MF],    path: "cases/projects/M7_fullplate.3mf", sha256: "4bebcfa40b42e25fc71044a181c2dc84a9116ad8b9adaa06e3b08ca608249468", faces: 100352}
   M8:
     name: STEP 源文件
     spec: "中等复杂度 B-rep 装配"

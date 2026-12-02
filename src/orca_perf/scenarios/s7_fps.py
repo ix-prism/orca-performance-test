@@ -83,8 +83,8 @@ def _run_presentmon(exe: str, out_csv: Path, seconds: float,
     return p, err_path
 
 
-def _parse_fps(csv_path: Path) -> dict:
-    """解析 PresentMon CSV：MsBetweenPresents → 中位/均值 FPS。
+def _parse_fps(csv_path: Path, refresh_hz: float = 60.0) -> dict:
+    """解析 PresentMon CSV：MsBetweenPresents → 中位/P90/P95/P99/超预算帧占比。
 
     列名大小写不敏感，兼容 1.x `MsBetweenPresents` 与 2.x `msBetweenPresents`。
     """
@@ -106,14 +106,22 @@ def _parse_fps(csv_path: Path) -> dict:
     if len(vals) < 10:
         raise RuntimeError(f"有效帧数过少（{len(vals)}）")
     vals_sorted = sorted(vals)
+    n = len(vals_sorted)
     median_ms = statistics.median(vals_sorted)
-    p90_ms = vals_sorted[min(len(vals_sorted) - 1, int(len(vals_sorted) * 0.9))]
-    p99_ms = vals_sorted[min(len(vals_sorted) - 1, int(len(vals_sorted) * 0.99))]
+    p90_ms = vals_sorted[min(n - 1, int(n * 0.9))]
+    p95_ms = vals_sorted[min(n - 1, max(0, int(__import__("math").ceil(0.95 * n)) - 1))]
+    p99_ms = vals_sorted[min(n - 1, int(n * 0.99))]
+    budget_ms = 1000.0 / (refresh_hz or 60.0)
+    over_budget_pct = sum(1 for v in vals_sorted if v > budget_ms) / n * 100.0
     return {
-        "frames": len(vals_sorted),
+        "frames": n,
         "median_ms": round(median_ms, 2),
         "p90_ms": round(p90_ms, 2),
+        "p95_ms": round(p95_ms, 2),
         "p99_ms": round(p99_ms, 2),
+        "refresh_hz": round(refresh_hz, 1),
+        "frame_budget_ms": round(budget_ms, 2),
+        "over_budget_pct": round(over_budget_pct, 2),
         "median_fps": round(1000.0 / median_ms, 1),
         "fps_1pct_low": round(1000.0 / p99_ms, 1),
     }
