@@ -524,9 +524,10 @@ def prepare_for_slice(pid: int, src: Path, work_dir: Path, exe_path: str, timeou
 
     取代旧 ensure_printer 的下拉切换：X99 150% 缩放下工艺下拉弹层出不来；原生工程的工艺本就
     固定在工程文件里（sha256 锁定），不再强行改成 0.20mm Standard。"""
-    from orca_perf.core.project_norm import slice_input
+    from orca_perf.core.project_norm import prepare_input
 
-    path, mode, src_printer = slice_input(Path(src), Path(work_dir), exe_path)
+    pi = prepare_input(Path(src), Path(work_dir), exe_path)
+    path, mode, src_printer = pi["path"], pi["config_mode"], pi["source_printer"]
     via = "open_project" if path.suffix.lower() == ".3mf" and src_printer else "import"
     r = load_model(pid, path, via=via, timeout_s=timeout_s)
     from orca_perf.driver import win32gui as g
@@ -534,7 +535,8 @@ def prepare_for_slice(pid: int, src: Path, work_dir: Path, exe_path: str, timeou
     printer, process = g.read_effective_presets(g.find_main_window(conn) or _main_window(conn))
     prep = {"config_mode": mode, "source_printer": src_printer, "printer": printer, "process": process,
             "via": via, "input": str(path), "dialogs": r.get("project_dialogs", []),
-            "changed": mode != "native"}
+            "changed": mode != "native", "post_process_blanked": pi["post_process_blanked"],
+            "expect": pi["expect"]}
     if not printer.startswith("Snapmaker U1"):
         raise RuntimeError(f"预置后打印机不是 Snapmaker U1（{printer!r}，config_mode={mode}）——本轮作废")
     return prep

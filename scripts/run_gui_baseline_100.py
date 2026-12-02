@@ -46,6 +46,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 from orca_perf.config import get_export_cases, get_settings  # noqa: E402
 from orca_perf.driver.signals import wait_file_write_complete  # noqa: E402
 from orca_perf.monitor.sampler import ProcessSampler, Sample, summarize_samples  # noqa: E402
+from orca_perf.core import project_norm as pn  # noqa: E402
 from orca_perf.parser import gcode_check  # noqa: E402
 from run_export_cli import (  # noqa: E402
     DEFAULT_EXE,
@@ -73,6 +74,8 @@ GUI_CSV_FIELDS = [
     "ok",
     "fail_stage",
     "config_mode",
+    "preset_check",
+    "post_process_blanked",
     "effective_printer",
     "effective_process",
     "exit_method",
@@ -338,6 +341,7 @@ def _run_single_gui_attempt(
     idle_priv = post_load_priv = 0.0
     t_s2_e0 = t_s2_e1 = t_s3_e0 = t_s3_e1 = t_s4_e0 = t_s4_e1 = 0.0
     chk = None
+    preset_check = ""
     native_slice_disabled = False
 
     def _alive() -> bool:
@@ -384,6 +388,13 @@ def _run_single_gui_attempt(
         if not chk.ok:
             fail_stage = "S4_gcode_check"
             raise RuntimeError(f"G-code 校验失败: {chk.reason}")
+        # 实际预设核对：工程声明的系统预设 id + 改过的参数 + 关键参数 + post_process 为空
+        expect = pn.expectation(input_model, exe)
+        pc = gcode_check.verify_presets(out_gcode, expect, printer_prefix="" if expect else "Snapmaker U1")
+        preset_check = f"ok({pc.checked})" if pc.ok else pc.reason
+        if not pc.ok:
+            fail_stage = "S4_preset_check"
+            raise RuntimeError(f"实际预设与预期不符: {pc.reason}")
 
         ok = True
     except Exception as exc:
@@ -417,6 +428,7 @@ def _run_single_gui_attempt(
         "ok": ok,
         "fail_stage": "" if ok else fail_stage,
         "config_mode": config_mode,
+        "preset_check": preset_check,
         "effective_printer": effective_printer,
         "effective_process": effective_process,
         "exit_method": exit_method,
@@ -498,11 +510,12 @@ def run_one_gui_case(
         res.pop("_native_slice_disabled", None)
         return res
 
+    safe_path, blanked = pn.safe_input(src_path, case_out / "safe")
     res = _run_single_gui_attempt(
         exe,
         process_names,
         case,
-        src_path,
+        safe_path,
         case_out,
         "native",
         load_timeout_s,
@@ -531,6 +544,7 @@ def run_one_gui_case(
         res2["dialogs"] = (res2.get("dialogs", "") + "; native_slice_disabled").strip("; ")
         return res2
     res.pop("_native_slice_disabled", None)
+    res["post_process_blanked"] = "; ".join(blanked)
     return res
 
 

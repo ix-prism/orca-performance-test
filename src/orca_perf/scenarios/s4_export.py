@@ -57,6 +57,15 @@ class S4Export(Scenario):
                     return ScenarioResult(ok=False,
                                           failure=f"产物校验未过: {chk.reason}",
                                           metrics=metrics)
+                # 实际预设核对（计时窗口外）：工程声明的系统预设 id + 改过的参数 + 关键参数 + post_process 为空
+                expect = prep.get("expect") or {}
+                pc = gcode_check.verify_presets(unique_path, expect,
+                                                printer_prefix="" if expect else "Snapmaker U1")
+                metrics["preset_check"] = {"ok": pc.ok, "checked": pc.checked, "actual": pc.actual,
+                                           "mismatches": pc.mismatches}
+                if not pc.ok:
+                    return ScenarioResult(ok=False, failure=f"实际预设与预期不符: {pc.reason}",
+                                          metrics=metrics)
                 return ScenarioResult(ok=True, duration_ms=round(duration_ms, 2),
                                       metrics=metrics)
             except Exception as e:

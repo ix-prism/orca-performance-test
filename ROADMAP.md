@@ -32,6 +32,7 @@
   - **内存预警框**：默认按钮是「否，停止」（`wxNO_DEFAULT`），兜底不再按回车，改发 IDYES（TDM_CLICK_BUTTON + WM_COMMAND）。
   - **关闭内存预警的代价**：Orca 源码（`Plater.cpp`）中 `show_memory_usage_warning=false` 会同时关闭切片期内存守护，低内存时不弹窗、可能直接崩溃。好处是不会因弹窗选「继续」而跳过刀路预览、改变被测路径，作为基线口径可接受；内存吃紧的大模型（如 M4）失败需按崩溃归因，不视为驱动问题。
 - **口径变化提醒**：原生工程现在按工程自带工艺切片（如 M2 = GC078 带「0.20mm High Quality」），旧引擎会切到 0.20mm Standard；加上 M1–M7 已从程序化样本换成模型仓库的真实工程，12-01 及以前的 X99 S2/S3 数据与现在不可比，v1 一律按新口径采集。
+- **预设核对与后处理脚本屏蔽（2026-12-02，参考社区 PrusaSlicer MCP 的「verified slicing」）**：S4 导出后读 G-code 末尾配置块，工程声明的系统预设 id 必须一致、改过的参数 + 关键参数逐项一致、`post_process` 必须为空（引擎 S4 / GUI runner / CLI 脚本三处）；原生工程带 `post_process` 时用清空副本。作者自建预设（如 GC042 `0.20 Standard`）在执行机上会按父预设 + 修改载入，只核参数不核 id。X99 v2.4.2 实测 P_cube / M1 / M2 / MB 4/4 通过。
 
 ## P1：稳定性与覆盖
 

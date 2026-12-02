@@ -131,6 +131,10 @@ def test_s4_export_records_process_preset_from_prep(monkeypatch, tmp_path):
             motion_segments=500, has_end_mark=True,
         ),
     )
+    monkeypatch.setattr(
+        s4_export.gcode_check, "verify_presets",
+        lambda path, expect, printer_prefix="": gcode_check.PresetCheck(True, {}, [], 1),
+    )
     prep = {"printer": "Snapmaker U1", "process": "0.20mm Standard @Snapmaker U1", "changed": True}
     ctx = ScenarioContext(
         store=RunStore(tmp_path / "runs"),

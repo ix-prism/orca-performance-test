@@ -40,6 +40,7 @@ from orca_perf.core.project_norm import (  # noqa: E402,F401
     _DEFAULT_FILAMENT_COLOURS, _PROFILE_META_KEYS, _bed_center, _clamp_model_settings_extruders,
     _flatten_profile, _shift_plate1_model_items, build_u1_project_settings, make_u1_normalized_3mf,
 )
+from orca_perf.core import project_norm as pn  # noqa: E402
 
 _FALLBACK_EXE = r"E:\snaporca\orca性能测试\portable_bd7057c\Snapmaker_Orca\snapmaker-orca.exe"
 
@@ -68,6 +69,8 @@ CSV_FIELDS = [
     "model_mb",
     "ok",
     "config_mode",
+    "preset_check",
+    "post_process_blanked",
     "exit_code",
     "native_exit_code",
     "native_error",
@@ -187,6 +190,14 @@ def _run_cli_once(exe: str, model_path: Path, run_dir: Path, timeout_s: int, kee
         reason = "未生成 .gcode 文件"
     elif not chk.ok:
         reason = f"G-code校验失败: {chk.reason}"
+    # 实际预设核对（CLI 同样可能悄悄换预设 / 执行工程里的 post_process）
+    preset_check = ""
+    if ok and gcodes:
+        expect = pn.expectation(model_path, exe)
+        pc = gcode_check.verify_presets(gcodes[0], expect, printer_prefix="" if expect else "Snapmaker U1")
+        preset_check = f"ok({pc.checked})" if pc.ok else pc.reason
+        if not pc.ok:
+            ok, reason = False, f"实际预设与预期不符: {pc.reason}"
 
     if not keep_gcode:
         shutil.rmtree(run_dir, ignore_errors=True)
@@ -197,6 +208,7 @@ def _run_cli_once(exe: str, model_path: Path, run_dir: Path, timeout_s: int, kee
         "ok": ok,
         "exit_code": signed_rc,
         "duration_ms": elapsed_ms,
+        "preset_check": preset_check,
         "duration_s": round(elapsed_ms / 1000.0, 2),
         "cpu_peak_pct": sm.get("cpu_peak_pct", 0.0),
         "cpu_mean_pct": sm.get("cpu_mean_pct", 0.0),
@@ -244,7 +256,8 @@ def run_one(
         shutil.rmtree(case_work, ignore_errors=True)
     case_work.mkdir(parents=True, exist_ok=True)
 
-    native_res = _run_cli_once(exe, model_path, case_work / "native", timeout_s, keep_gcode)
+    safe_path, blanked = pn.safe_input(model_path, case_work / "safe")   # 工程带 post_process 时用清空副本
+    native_res = _run_cli_once(exe, safe_path, case_work / "native", timeout_s, keep_gcode)
     config_mode = "native"
     native_exit_code = 0 if native_res["ok"] else native_res["exit_code"]
     native_error = "" if native_res["ok"] else native_res["reason"]
@@ -273,6 +286,8 @@ def run_one(
         "exit_code": final_res["exit_code"],
         "native_exit_code": native_exit_code,
         "native_error": native_error,
+        "preset_check": final_res.get("preset_check", ""),
+        "post_process_blanked": "; ".join(blanked),
         "duration_ms": final_res["duration_ms"],
         "duration_s": final_res["duration_s"],
         "cpu_peak_pct": final_res["cpu_peak_pct"],

@@ -6,6 +6,9 @@
 - 第三方机型工程（Bambu 等）：生成临时副本，只把 Metadata/project_settings.config 换成从被测包
   内置 profiles 递归展平的 Snapmaker U1 (0.4 nozzle) + 0.20mm Standard + Generic PLA ×4，
   同时按热床中心重居中第 1 盘、把超过 4 的挤出机槽位映射到 1..4；记 config_mode=u1_normalized。
+
+安全：3MF 工程可以携带 post_process（导出 G-code 时由 Orca 执行的外部脚本）。送进被测程序的输入一律
+保证 post_process 为空——原生工程带脚本时改用清空后的工作副本（正本不动），U1 标准化副本强制为空。
 """
 from __future__ import annotations
 
@@ -74,6 +77,7 @@ def build_u1_project_settings(exe_path: Path) -> dict[str, Any]:
     merged["print_settings_id"] = process.get("name", "0.20mm Standard @Snapmaker U1 (0.4 nozzle)")
     merged["filament_settings_id"] = [filament.get("name", "Generic PLA @U1 0.4 nozzle")] * 4
     merged["filament_colour"] = list(_DEFAULT_FILAMENT_COLOURS)
+    merged["post_process"] = []
     for meta_k in _PROFILE_META_KEYS:
         if meta_k != "from":
             merged.pop(meta_k, None)
@@ -142,6 +146,7 @@ def make_u1_normalized_3mf(src_3mf: Path, dst_3mf: Path, base_u1_cfg: dict[str, 
     以及超 4 挤出机槽位的 extruder 编号映射（正则原地替换，不重写 XML 命名空间）。
     """
     proj_cfg = dict(base_u1_cfg)
+    proj_cfg["post_process"] = []          # 不执行任何外部脚本（见模块说明）
     u1_center = _bed_center(base_u1_cfg.get("printable_area")) or (135.5, 136.0)
     dx = dy = 0.0
     plate1_ids: set[str] = set()
@@ -196,33 +201,150 @@ def make_u1_normalized_3mf(src_3mf: Path, dst_3mf: Path, base_u1_cfg: dict[str, 
     return dst_3mf
 
 
+_PROJECT_CFG = "Metadata/project_settings.config"
+
+
+def read_project_settings(path: Path) -> dict[str, Any] | None:
+    """3MF 工程的 project_settings.config；非工程文件（STL / STEP / 无配置的裸 3MF / 读不了）返回 None。"""
+    p = Path(path)
+    if p.suffix.lower() != ".3mf":
+        return None
+    try:
+        with zipfile.ZipFile(p) as z:
+            if _PROJECT_CFG not in z.namelist():
+                return None
+            cfg = json.loads(z.read(_PROJECT_CFG).decode("utf-8-sig", errors="replace"))
+    except (OSError, zipfile.BadZipFile, ValueError):
+        return None
+    return cfg if isinstance(cfg, dict) else None
+
+
+def _first(v: Any) -> str:
+    return str(v[0]) if isinstance(v, list) and v else ("" if v is None or isinstance(v, list) else str(v))
+
+
 def project_printer(path: Path) -> str:
     """3MF 工程自带的打印机预设名（project_settings.config 的 printer_settings_id / printer_model）；
     非工程文件（STL / STEP / 无配置的裸 3MF）返回空串。"""
-    p = Path(path)
-    if p.suffix.lower() != ".3mf":
+    cfg = read_project_settings(path)
+    if not cfg:
         return ""
-    try:
-        with zipfile.ZipFile(p) as z:
-            if "Metadata/project_settings.config" not in z.namelist():
-                return ""
-            cfg = json.loads(z.read("Metadata/project_settings.config").decode("utf-8-sig", errors="replace"))
-    except (OSError, zipfile.BadZipFile, ValueError):
-        return ""
-    name = cfg.get("printer_settings_id") or cfg.get("printer_model") or ""
-    return name[0] if isinstance(name, list) and name else str(name)
+    return _first(cfg.get("printer_settings_id") or cfg.get("printer_model") or "")
 
 
-def slice_input(src: Path, work_dir: Path, exe_path: str | Path) -> tuple[Path, str, str]:
-    """切片 / 导出前预置用的输入文件：返回 (路径, config_mode, 工程原打印机)。
+def post_process_scripts(cfg: dict[str, Any] | None) -> list[str]:
+    """配置里的非空 post_process 条目（Orca 存为字符串列表，也兼容单字符串 / 分号换行分隔）。"""
+    raw = (cfg or {}).get("post_process")
+    items = raw if isinstance(raw, list) else [raw] if raw else []
+    out: list[str] = []
+    for it in items:
+        for line in re.split(r"[;\n]", str(it or "")):
+            if line.strip():
+                out.append(line.strip())
+    return out
 
-    native        Snapmaker 工程或非工程文件，原样使用；
-    u1_normalized 第三方机型工程，返回 work_dir 下的 U1 标准化副本（正本不动）。"""
+
+# 导出后必须与 G-code 配置块一致的关键工艺 / 机器参数（工程里有才核）
+CRITICAL_KEYS = ("layer_height", "initial_layer_print_height", "wall_loops", "top_shell_layers",
+                 "bottom_shell_layers", "sparse_infill_density", "sparse_infill_pattern", "enable_support",
+                 "support_type", "nozzle_diameter", "printable_area", "printable_height")
+
+
+def _is_system_preset(exe_path: str | Path | None, kind: str, name: str) -> bool:
+    if not exe_path or not name:
+        return False
+    root = Path(exe_path).parent / "resources" / "profiles"
+    return any(root.glob(f"*/{kind}/{glob_escape(name)}.json"))
+
+
+def glob_escape(name: str) -> str:
+    return "".join(f"[{c}]" if c in "[]*?" else c for c in name)
+
+
+def _flat(v: Any) -> str | None:
+    """工程值 → 与 G-code 配置块同口径的字符串（列表按逗号连接）；含换行的长文本（自定义 G-code）不核。"""
+    if isinstance(v, list):
+        v = ",".join(str(x) for x in v)
+    if v is None:
+        return None
+    v = str(v)
+    return None if "\n" in v else v
+
+
+def expectation(path: Path, exe_path: str | Path | None = None) -> dict[str, Any]:
+    """送进被测程序的工程「应当被实际使用」的预设与参数，供导出后与 G-code 配置块核对。
+
+    ids    ：工程声明的预设是被测包的系统预设时，G-code 里的 *_settings_id 必须一致；
+             作者自建预设（执行机上不存在）Orca 会按父预设 + 修改载入，id 变成父预设名，故不核 id；
+    values ：工程改过的工艺 / 机器参数（different_settings_to_system 的首项与末项）+ CRITICAL_KEYS，
+             无论 id 是否一致都要逐项相同——参数被换掉才是真正的「悄悄换预设」。
+    非工程文件返回 {}（由调用方用 GUI 读到的打印机兜底）。"""
+    cfg = read_project_settings(path)
+    if not cfg:
+        return {}
+    ids = {}
+    for key, kind in (("printer_settings_id", "machine"), ("print_settings_id", "process")):
+        name = _first(cfg.get(key))
+        if name and _is_system_preset(exe_path, kind, name):
+            ids[key] = name
+    changed: list[str] = []
+    diff = cfg.get("different_settings_to_system")
+    if isinstance(diff, list) and diff:
+        for entry in {0, len(diff) - 1}:                 # 首项 = 工艺，末项 = 机器；中间为各耗材槽，不核
+            changed += [k for k in str(diff[entry] or "").split(";") if k]
+    values = {}
+    for k in dict.fromkeys(changed + list(CRITICAL_KEYS)):
+        if k in cfg and not k.endswith("_gcode") and (fv := _flat(cfg[k])) is not None:
+            values[k] = fv
+    return {"ids": ids, "values": values,
+            "declared": {k: _first(cfg.get(k)) for k in ("printer_settings_id", "print_settings_id")}}
+
+
+def _copy_with_project_settings(src: Path, dst: Path, cfg: dict[str, Any]) -> Path:
+    with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(dst, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            if item.filename != _PROJECT_CFG:
+                zout.writestr(item, zin.read(item.filename))
+        zout.writestr(_PROJECT_CFG, json.dumps(cfg, ensure_ascii=False, indent=2).encode("utf-8"))
+    return dst
+
+
+def safe_input(src: Path, work_dir: Path) -> tuple[Path, list[str]]:
+    """原生输入的安全副本：工程带 post_process 时在 work_dir 生成清空后的副本，返回 (路径, 被清掉的脚本)；
+    不带脚本（绝大多数）原样返回 (src, [])，不复制。"""
+    src = Path(src)
+    cfg = read_project_settings(src)
+    scripts = post_process_scripts(cfg)
+    if not scripts:
+        return src, []
+    work_dir = Path(work_dir)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    cfg = dict(cfg or {})
+    cfg["post_process"] = []
+    return _copy_with_project_settings(src, work_dir / src.name, cfg), scripts
+
+
+def prepare_input(src: Path, work_dir: Path, exe_path: str | Path) -> dict[str, Any]:
+    """切片 / 导出前预置用的输入：{path, config_mode, source_printer, post_process_blanked, expect}。
+
+    native        Snapmaker 工程或非工程文件，原样使用（带 post_process 时用清空后的副本）；
+    u1_normalized 第三方机型工程，work_dir 下的 U1 标准化副本（正本不动）。"""
     src = Path(src)
     printer = project_printer(src)
     if not printer or printer.lower().startswith("snapmaker"):
-        return src, "native", printer
-    work_dir = Path(work_dir)
-    work_dir.mkdir(parents=True, exist_ok=True)
-    dst = make_u1_normalized_3mf(src, work_dir / src.name, build_u1_project_settings(Path(exe_path)))
-    return dst, "u1_normalized", printer
+        path, blanked = safe_input(src, work_dir)
+        mode = "native"
+    else:
+        work_dir = Path(work_dir)
+        work_dir.mkdir(parents=True, exist_ok=True)
+        blanked = post_process_scripts(read_project_settings(src))
+        path = make_u1_normalized_3mf(src, work_dir / src.name, build_u1_project_settings(Path(exe_path)))
+        mode = "u1_normalized"
+    return {"path": path, "config_mode": mode, "source_printer": printer,
+            "post_process_blanked": blanked, "expect": expectation(path, exe_path)}
+
+
+def slice_input(src: Path, work_dir: Path, exe_path: str | Path) -> tuple[Path, str, str]:
+    """prepare_input 的简版：(路径, config_mode, 工程原打印机)。"""
+    r = prepare_input(src, work_dir, exe_path)
+    return r["path"], r["config_mode"], r["source_printer"]

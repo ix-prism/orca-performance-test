@@ -4,12 +4,12 @@
 一条命令完成"启动 → 加载 → 切片 → 导出 → 资源采样 → 基线对比"，全部数据可回溯。
 
 ```bash
-cd D:\ruanjian\code\workCode\orca-performance-test
+cd orca-performance-test   # 与模型仓库 3mf-test-models 同级克隆（见下）
 pip install -e .          # 或 pip install -r requirements.txt（之后用 run.bat 免设 PYTHONPATH）
 
 run.bat precheck                     # 1. 环境自检（锁屏/内存/电源/残留进程）
-run.bat run --scenario S2 --model cases/models/M2/M2_medium.stl   # 2. 单场景冒烟
-python scripts/run_trial.py          # 3. 全链试采 + 自动报告（data/reports/）
+run.bat golden --exe <被测包>/snapmaker-orca.exe                    # 2. 用被测包生成黄金 datadir
+run.bat suite --scenario S2 --samples P_cube,M1 --repeat 1         # 3. 冒烟（样本 ID 见 config/samples.yaml）
 ```
 
 ---
@@ -42,7 +42,7 @@ M1–M4 / M6 / M7 / MB 是真实 3MF 工程（来自 100 个真实用例全集�
 | **S1 启动** | `run.bat run-s1 --cache hot -n 5`<br>带文件：加 `--with-file <3mf>`<br>冷启动：`--cache cold`（需管理员终端） | 冷启动需 RAMMap 且进程已提权（未提权会被前置拒绝，防 UAC 挂起）｜热启动 ~16s/次 |
 | **S2 加载** | `run.bat run --scenario S2 --model <模型>`（或 `suite --samples M1,P_cube,…`） | 工程 3MF 走「打开项目」，STL/STEP 走导入；终点为控件状态机（零 OCR）；STEP 自动确认网格化参数框 |
 | **S3 切片** | `run.bat run --scenario S3 --model <模型>` | 自动预置：原生 Snapmaker 工程用自带工艺；第三方机型工程（Bambu 等）用 U1 0.20mm Standard 标准化副本（`metrics.effective_prep.config_mode`）；终点＝主按钮可用 |
-| **S4 导出** | `run.bat run --scenario S4 --model <模型> --out-dir <目录>` | 自动预加载+预切片｜产物纯 `*.gcode` 并校验 |
+| **S4 导出** | `run.bat run --scenario S4 --model <模型> --out-dir <目录>` | 自动预加载+预切片｜产物纯 `*.gcode`，计时窗口外校验刀路并核对实际预设（`metrics.preset_check`，见「S4 导出细则」） |
 | **矩阵采样** | `run.bat suite --scenario S2 --samples M1,M2,M7 --repeat 5` | 多样本×多次、每次全新实例、自动 n/中位/P90/CV |
 | **S5 资源** | `run.bat run --scenario S5_IDLE --duration 600`<br>`S5_RENDER`（旋转，~300s）｜`S5_COMPUTE`（切片峰值）<br>`S5_MULTI --instances 2`｜`S5_GRADIENT --tiers 0,25,50,75`｜`S5_CORES --cores 4` | 梯度全档需 ≥30GB 可用内存的干净环境 |
 | **S7 长稳** | `run.bat run --scenario S7_LS --cycles 30` | 30 轮约 2–3h；3 轮快验 `--cycles 3`；泄漏结论需 n≥10 |
@@ -55,7 +55,7 @@ M1–M4 / M6 / M7 / MB 是真实 3MF 工程（来自 100 个真实用例全集�
 | 测指定包 | `run`/`suite`/`fps-suite` 加 `--exe <snapmaker-orca.exe>` | 覆盖 settings.yaml 的被测包；`meta.orca_version` 记版本、`build_id`（exe+主 DLL 哈希）、渠道/安装方式（settings `orca.channel` / `orca.install_method`）、flavor（release / bridge） |
 | 单跑报告 | `run.bat report --run-ids <id,…> --out <文件>.html` | 自包含 MD/HTML：汇总、聚合统计、自检、事件、指标；不指定 --out 时打印 JSON 聚合 |
 | 飞书同步 | `run.bat sync --run-ids <id,…>`<br>`run.bat sync --baseline data/baselines/v1.json` | 需本机 lark-cli 登录；运行记录按 run_id、基线按 基线ID+场景+样本+设备 幂等 |
-| 回归自检 | `pytest tests/ -q`（80+ 离线单测，不启动 Orca）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
+| 回归自检 | `pytest tests/ -q`（130+ 离线单测，不启动 Orca；SSH / Session 0 下也能跑）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
 
 ---
 
@@ -68,7 +68,7 @@ M1–M4 / M6 / M7 / MB 是真实 3MF 工程（来自 100 个真实用例全集�
 | `scripts/run_gui_baseline_100.py` | **100 模型真实 GUI 全链基线**（纯 Win32 控件句柄状态机、零 OCR 计时；覆盖 S1 热启动、S2 打开工程、S3「切片单盘」、S4 纯 `*.gcode` 导出+刀路校验、全进程树 `Private Bytes` 峰值；支持 `--resume` 与 `--report-only`） | `python scripts/run_gui_baseline_100.py --exe <exe> --out-prefix data/reports/gui_v1`<br>断点续跑：`--resume`；仅重绘报告：`--report-only`；覆盖模型目录：`--models-dir <dir>` |
 | `scripts/compare_gui_baselines.py` | **双版本 GUI 基线 A/B 对比**：按 8%（耗时）/ 5%（内存）红线判定 `PASS/REGRESSION`，输出 S3 切片核心对照、状态翻转与 Top 10 退化/加速模型 | `python scripts/compare_gui_baselines.py --base base.json --cand cand.json --out diff.md` |
 | `scripts/run_l1_suite.py` | **L1 零插装基线**：`datadir_golden` 复制 + `ORCA_STARTUP_PROFILE=1`（`T_show`/`T_ready` 阶段拆解）+ 三档 CLI 切片（`small`/`multi`/`tree`） | `python scripts/run_l1_suite.py --exe <exe> --runs 3 --tag <tag>` |
-| `scripts/run_export_cli.py` | **100 模型无头 CLI 批量基线**：`--slice 1` 串行测加载+切片+导出，支持第三方 Bambu 3MF 临时副本 U1 标准化（热床居中 + 挤出机槽位映射） | `python scripts/run_export_cli.py --exe <exe> --models-dir <dir>` |
+| `scripts/run_export_cli.py` | **100 模型无头 CLI 批量基线**：`--slice 1` 串行测加载+切片+导出，支持第三方 Bambu 3MF 临时副本 U1 标准化（热床居中 + 挤出机槽位映射）；与 GUI runner 一样屏蔽工程内 `post_process` 并核对实际预设（`preset_check` 列） | `python scripts/run_export_cli.py --exe <exe> --models-dir <dir>` |
 
 辅助工具：`scripts/gen_samples.py`（样本生成/登记）、`scripts/gen_step_m8.py`（M8 STEP 生成）、`scripts/export_preset.py`（统一 preset 展开入库）、`scripts/probe_selectors.py`（换版本重标 UI）、`scripts/probe_step_import.py`（STEP 导入时序标定）、`scripts/calibrate_ocr.py`（OCR 精度标定）。
 
@@ -78,7 +78,8 @@ M1–M4 / M6 / M7 / MB 是真实 3MF 工程（来自 100 个真实用例全集�
 
 **A. 单次验证一个场景**
 ```bash
-run.bat run --scenario S3 --model cases/projects/M7_fullplate.3mf
+run.bat suite --scenario S3 --samples M7 --repeat 1           # 样本 ID → 模型仓库
+run.bat run --scenario S3 --model <任意 3MF / STL 路径>          # 或直接给路径
 ```
 
 **B. 回归初筛（方案：每版本 n=5）**
@@ -109,17 +110,17 @@ python scripts/run_trial.py        # → data/reports/试采报告_*.md
 
 ---
 
-## 能力状态（2026-11-26）
+## 能力状态（2026-12-02）
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
-| S1 启动 | ✅ 真机验证 | 双里程碑计时；`startup_dialogs` 非空＝上轮非优雅退出，数据需审视 |
-| S2 加载 | ✅ | Ctrl+I 导入，「载入中/加载文件」OCR 终点；打开工程 Ctrl+O 同法 |
-| S3 切片 | ✅ | Ctrl+R 切片单盘，「走线类型」面板 OCR 终点 |
-| S4 导出 | ✅ | 打印按钮左侧下拉→导出G-code文件→纯 `*.gcode`（Windows 保存框会补 .3mf 的坑已规避） |
+| S1 启动 | ✅ 真机验证 | 日志锚点计时（`T_show` / `T_ready`）；`startup_dialogs` 非空＝上轮非优雅退出，数据需审视 |
+| S2 加载 | ✅ 本机 + X99（v2.4.2，150%） | 工程 3MF「打开项目」/ STL·STEP 导入；纯 Win32 控件状态机终点（零 OCR），与 100 模型 runner 共用 `driver/win32gui.py` |
+| S3 切片 | ✅ 本机 + X99 | 点「切片单盘」→ 主按钮可用且切片按钮禁用（HWND 50ms 轮询）；预置：原生工程原样、第三方工程 U1 标准化副本 |
+| S4 导出 | ✅ 本机 + X99 | 工具栏 split button →「导出G-code文件」→ 纯 `*.gcode`；刀路校验 + 实际预设核对 + `post_process` 为空 |
 | S5 资源（6 子场景） | ✅ 快验通过 | 采样含全部子进程；多开完成判据降级为 CPU 静默（证据字段标注） |
 | S6 对话框 | ⏸ 批次三 | 低优先级 |
-| S7 长稳 / 帧率 | ✅ / ✅代码就绪 | 长稳 30 轮约 2–3h；帧率 CLI 已适配 PresentMon 2.x，待管理员终端实跑采样 |
+| S7 长稳 / 帧率 | ✅ / ✅ | 长稳 30 轮约 2–3h；帧率 PresentMon 2.x，PresentMon 无帧时（X99：NVIDIA OpenGL 窗口化）自动改用 ETW Present 帧源 |
 | 判定链路 | ✅ | 黄线观察区红线、小样本 P90 复测、资源佐证终判 |
 | 飞书同步 | ✅ | 多维表格（运行记录/基线汇总）；run_id 幂等 upsert，本地 `synced.flag` 支持断网补传 |
 
@@ -130,14 +131,18 @@ python scripts/run_trial.py        # → data/reports/试采报告_*.md
 - **引擎单路径**：所有场景经 `core/engine.py`，强制执行环境自检留痕、冷态真实准备
   （不可自动完成即拒绝，防假冷数据）、指纹漂移检测、run_id 落盘、进程清理。
 - **四要素**：每个计时场景在 `config/scenarios.yaml` 声明起点/终点/成功证据/超时；
-  终点必须脚本可判定（UIA 或 OCR），声明与实现强制一致。
-- **OCR 信号源**：UIA 不可见的自绘控件走 OCR（WinRT，中文）；实测消失型 350ms /
-  出现型 84ms（秒级场景误差 <1%，毫秒级场景禁用）；超时自动存诊断截图。
+  终点必须脚本可判定，声明与实现强制一致。
+- **Win32 控件状态机**（S2–S4）：窗口消息驱动 + HWND 状态轮询（进度窗、标题、按钮可用性），
+  计时起止零 OCR；系统文件对话框按钮用 SendMessage 同步点击（PostMessage 在 X99 上不生效）。
+- **OCR 信号源**（S7_LS 等仍用）：UIA 不可见的自绘控件走 OCR（WinRT，中文）；实测消失型 350ms /
+  出现型 84ms（秒级场景误差 <1%，毫秒级场景禁用）；超时自动存诊断截图。S2–S4 中 OCR 只用于
+  首次定位顶栏「文件」与读取未知自绘弹窗正文，不参与计时。
 - **优雅退出纪律**：WM_CLOSE → 处理"是否保存" → 等自然退出，30s 超时才强杀。
   强杀会触发下次启动的「恢复」框（污染 S1 计时并形成死循环）——已修复并留证据字段。
 - **采样口径**：CPU 100%＝单逻辑核（多核可超 100%）；最大值为"采样峰值"；
   进程口径＝主进程 + 全部子进程（WebView2 等）。
-- **工作量证明**：3MF 会覆盖打印机/工艺配置，每轮记录实际生效值；循环切片须证明
+- **工作量证明**：3MF 会覆盖打印机/工艺配置，每轮记录实际生效值，S4 导出后再按 G-code 配置块核对
+  （防被测程序悄悄换预设）；循环切片须证明
   确实重算（层高微调值**不得回归上次切片快照**，否则跳过被识别为假数据）。
 
 ---
@@ -166,13 +171,28 @@ OCR 判定终点时精度为 ±半个轮询周期（默认 0.25s），毫秒级�
    1.5–1.6s 的原因（固定确认等待 + 约 0.5s 实际写入）；版本间相对对比时偏差恒定，不影响判定；
 4. 测的是「应用写完并关闭句柄」的应用侧完成，不是物理落盘（fsync）时间；
 5. 产物校验（解析运动段/结束标记）在计时窗口外；校验失败则整轮记失败、不产耗时数据。
+6. **实际预设核对**（计时窗口外，`metrics.preset_check`）：读 G-code 末尾 `CONFIG_BLOCK`，
+   - 工程声明的是被测包**系统预设**时，`printer_settings_id` / `print_settings_id` 必须一致；
+   - 工程改过的参数（`different_settings_to_system` 的工艺项与机器项）+ 关键参数（层高、墙数、顶底层、
+     填充率/图案、支撑、喷嘴、床尺寸）逐项一致——作者自建预设在执行机上不存在，Orca 会按父预设 + 修改载入
+     （id 变成父预设名，如 GC042 `0.20 Standard` → `0.20mm Standard`），所以这类工程只核参数不核 id；
+   - 非工程输入（STL / STEP）只要求打印机为 Snapmaker U1；
+   - `post_process` 必须为空。
+   任一不符整轮记失败（引擎 S4；批量 runner 记 `fail_stage=S4_preset_check`；`run_export_cli.py` 同样核对）。
+
+**后处理脚本屏蔽**：3MF 工程可携带 `post_process`（导出 G-code 时由 Orca 执行的外部程序）。送进被测程序的
+输入一律不带脚本：原生工程带脚本时改用清空后的工作副本（正本不动，被清掉的内容记 `post_process_blanked`），
+U1 标准化副本强制为空。对应实现 `core/project_norm.prepare_input` / `safe_input`。
 
 **S2 特殊样本**
 
 - STEP：导入参数框（Linear/Angle Deflection）在计时窗口内自动确认，停留时间单记
   `metrics.step_dialog_ms`；
-- 项目类 3MF（Bambu 等）：配置迁移/自定义预设/放弃或保留更改三个确认框在计时窗口内自动处理，
-  处理后打印机归一到 Snapmaker U1、工艺归一到 0.20mm Standard（预置动作，在切片前完成）。
+- 项目类 3MF：配置迁移/自定义预设/放弃或保留更改三个确认框在计时窗口内自动处理。S2 打开的是正本
+  （第三方工程如 MB 的机型迁移本身就是被测内容）；S3/S4 预置才区分：原生 Snapmaker 工程原样、
+  第三方机型工程改用 U1 0.20mm Standard 标准化副本（`config_mode=u1_normalized`）。
+- 口径提醒：原生工程按工程自带工艺切片（如 M2 = 0.20mm High Quality），不再统一切到 0.20mm Standard，
+  12-01 及以前的数据与现在不可比。
 
 **S3 重算证明**：每轮必须由参数微调触发重算（层高微调值不得回归上次切片快照），
 以产物时间戳更新为准入条件——否则源码会跳过已切好的盘，产出假数据。
@@ -189,14 +209,14 @@ S7_LS 每轮在同一起点（「走线类型」出现）采集，泄漏结论�
 config/       settings / devices / scenarios / samples（全部参数数据化）
 src/orca_perf/
   sysplat/    平台适配（windows 完整，mac/linux 骨架）
-  env/        指纹与自检          driver/   启停/快捷键/对话框/OCR
+  env/        指纹与自检          driver/   启停 / win32gui（共用 GUI 驱动）/ 输入注入 / OCR
   monitor/    1Hz 采样与资源受限   parser/   日志差分与产物校验
   core/       引擎/落盘/冷态/工作量证明/样本库
   scenarios/  S1–S4、S5×6、S7×2（协议+注册表）
   stats/      中位数/P90/CV、黄红线、佐证终判
   report/     聚合、三层基线对比、飞书同步（占位）
 scripts/      run_gui_baseline_100 / compare_gui_baselines / run_l1_suite / run_export_cli / run_trial / run_s5 / run_s7 / gen_samples
-cases/        只读样本库（models/ projects/ presets/）
+cases/        旧样本目录说明（模型正本已迁到 ../3mf-test-models；presets/ 待补）
 tests/        离线单测 + 门控集成（S1 端到端、S2→S3→S4 链）
 data/         runs/（原始数据）· baselines/ · reports/ · cache/ · l1/
 ```
