@@ -381,38 +381,23 @@ def confirm_step_import_dialog(conn, timeout_s: float = 4.0,
     返回 "absent"（未出现，enable_step_mesh_setting 已关闭）/
     "confirmed"（已点确认并关闭）/ "stuck"（出现但未能关闭——必须判失败）。
 
-    标题固定英文 "Step file import parameters"（zh_CN 未提供翻译）；
-    OK/Cancel 是 wxWindowNR 自绘按钮（文本「确认」「取消」，非标准 Button），
-    必须按文本匹配点击——回车兜底实测无效（焦点不在对话框）。
-    默认值来自 app_config：linear_defletion=0.003、angle_defletion=0.5。
-    正式基线建议在环境准备时关闭 enable_step_mesh_setting（直接采用配置值）。
+    依据 `StepMeshDialog.cpp:75, 265-283` 与 `DialogButtons.hpp:54-59`：
+    标题固定英文 "Step file import parameters"；OK 按钮为自定义 `Widgets/Button`
+    (`wxWindowNR`, 不响应 BM_CLICK)，但固定分配 `GetDlgCtrlID() == wxID_OK (5100)`，
+    向该按钮 HWND 发中心 `WM_LBUTTONDOWN/UP`（或 `VK_RETURN`）即可零 OCR / 跨语言确认。
     """
-    import time as _t
-    import pywinauto.keyboard as kb
+    from orca_perf.driver import win32gui as g
 
     dlg = _dialog_by_title(conn, "Step file import parameters", timeout_s=timeout_s)
     if dlg is None:
         return "absent"
-    try:
-        btn = next((c for c in dlg.descendants()
-                    if (c.window_text() or "").strip() in ("确认", "确定", "OK")), None)
-        if btn is not None:
-            btn.click_input()
-        else:
-            dlg.set_focus()
-            kb.send_keys("{ENTER}")
-    except Exception:
-        try:
-            kb.send_keys("{ENTER}")
-        except Exception:
-            pass
-    # 等对话框真正关闭：未关闭说明确认未生效，调用方据此判失败而非继续等 OCR
-    deadline = _t.perf_counter() + settle_s
-    while _t.perf_counter() < deadline:
-        if _dialog_by_title(conn, "Step file import parameters", timeout_s=0) is None:
-            return "confirmed"
-        _t.sleep(0.2)
-    return "stuck"
+    closed, _how = g.click_wx_dialog_button(
+        dlg,
+        std_id=g.WXID_OK,
+        fallback_labels=("确认", "确定", "OK"),
+        verify_closed_s=settle_s,
+    )
+    return "confirmed" if closed else "stuck"
 
 
 def _handle_project_dialogs(conn, handled: list[str]) -> None:
@@ -484,19 +469,8 @@ def load_model(pid: int, model_path: Path, via: str = "import",
             r.update({"step_param_dialog": False, "step_dialog_ms": None})
             return r
 
-        _focus_main(conn)
-        _t.sleep(0.3)
         title_before = main_w.window_text() or ""
-        dlg = None
-        for _ in range(3):                    # 首次按键可能落在已退出旧实例的焦点上
-            _focus_main(conn)
-            _t.sleep(0.2)
-            kb.send_keys("^i")
-            dlg = _dialog_by_title(conn, "选择一个或多个文件", timeout_s=8)
-            if dlg is not None:
-                break
-        if dlg is None:
-            raise TimeoutError_("文件对话框未出现（选择一个或多个文件，快捷键重试 3 次）")
+        dlg = g.open_import_dialog(conn, main_w, pid, timeout_s=8.0)
         t_start = g.fill_and_open(dlg, model_path)
         step_dialog, step_dialog_ms = False, None
         if model_path.suffix.lower() in (".step", ".stp"):
@@ -542,13 +516,14 @@ def prepare_for_slice(pid: int, src: Path, work_dir: Path, exe_path: str, timeou
     return prep
 
 
-def slice_plate(pid: int, timeout_s: int = 1800) -> dict:
-    """S3：「切片单盘」+ 控件状态机终点（win32gui.slice_plate）。返回 {t_start, t_end, evidence, retried, dialogs}。"""
+def slice_plate(pid: int, timeout_s: int = 1800, slice_all: bool = False) -> dict:
+    """S3：「切片单盘 / 切片所有盘」+ 控件状态机终点（win32gui.slice_plate）。
+    返回 {t_start, t_end, evidence, retried, dialogs, slice_mode}。"""
     from orca_perf.driver import win32gui as g
     conn = _connect(pid)
     main_w = g.find_main_window(conn) or _main_window(conn)
     try:
-        return g.slice_plate(conn, main_w, timeout_s, _proc_alive(pid))
+        return g.slice_plate(conn, main_w, timeout_s, _proc_alive(pid), slice_all=slice_all)
     except g.GuiStepError as e:
         raise RuntimeError(f"[{e.stage}] {e}") from e
 
@@ -561,6 +536,52 @@ def export_gcode(pid: int, unique_out_path: Path, timeout_s: float = 60) -> dict
     main_w = g.find_main_window(conn) or _main_window(conn)
     try:
         return g.export_gcode(conn, main_w, Path(unique_out_path), dialog_timeout_s=min(float(timeout_s), 30.0))
+    except g.GuiStepError as e:
+        raise RuntimeError(f"[{e.stage}] {e}") from e
+
+
+def export_file(pid: int, unique_out_path: Path, fmt: str = "gcode", timeout_s: float = 60) -> dict:
+    """S4 多格式导出分发：gcode | 3mf_normal | 3mf_compact | stl。"""
+    from orca_perf.driver import win32gui as g
+
+    key = (fmt or "gcode").lower()
+    if key == "gcode":
+        return export_gcode(pid, unique_out_path, timeout_s=timeout_s)
+    conn = _connect(pid)
+    main_w = g.find_main_window(conn) or _main_window(conn)
+    dlg_to = min(float(timeout_s), 30.0)
+    try:
+        if key == "3mf_normal":
+            return g.export_project_3mf(conn, main_w, pid, Path(unique_out_path), compact=False, dialog_timeout_s=dlg_to)
+        if key == "3mf_compact":
+            return g.export_project_3mf(conn, main_w, pid, Path(unique_out_path), compact=True, dialog_timeout_s=dlg_to)
+        if key == "stl":
+            return g.export_stl(conn, main_w, pid, Path(unique_out_path), dialog_timeout_s=dlg_to)
+    except g.GuiStepError as e:
+        raise RuntimeError(f"[{e.stage}] {e}") from e
+    raise ValueError(f"不支持的导出格式: {fmt!r}（仅支持 gcode / 3mf_normal / 3mf_compact / stl）")
+
+
+def trigger_subdivision_check(pid: int, accept_warning: bool = False, timeout_s: float = 15.0) -> dict:
+    """S3 M4：触发「细分网格」并检测 >100 万面确认弹窗（零 OCR）。"""
+    from orca_perf.driver import win32gui as g
+    conn = _connect(pid)
+    main_w = g.find_main_window(conn) or _main_window(conn)
+    try:
+        return g.trigger_subdivision_and_check_warning(
+            conn, main_w, pid, accept_warning=accept_warning, timeout_s=timeout_s,
+        )
+    except g.GuiStepError as e:
+        raise RuntimeError(f"[{e.stage}] {e}") from e
+
+
+def measure_dialog(pid: int, dialog_key: str, timeout_s: float = 15.0, via: str = "menu") -> dict:
+    """S6：测量高频对话框首帧可见且可交互延迟，并自动关闭对话框。"""
+    from orca_perf.driver import win32gui as g
+    conn = _connect(pid)
+    main_w = g.find_main_window(conn) or _main_window(conn)
+    try:
+        return g.measure_dialog_open(conn, main_w, pid, dialog_key, timeout_s=timeout_s, via=via)
     except g.GuiStepError as e:
         raise RuntimeError(f"[{e.stage}] {e}") from e
 

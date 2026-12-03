@@ -11,13 +11,14 @@ S5_CORES     CPU 可用核限制（4 核 vs 全核，与内存梯度解耦）
 """
 from __future__ import annotations
 
+import csv
 import time
 from pathlib import Path
 
 from orca_perf.core.storage import TimingEvent
 from orca_perf.driver import app as dapp
 from orca_perf.driver import signals
-from orca_perf.monitor.sampler import ProcessSampler, summarize_samples
+from orca_perf.monitor.sampler import GpuEngineSampler, ProcessSampler, summarize_samples
 from orca_perf.monitor import stress
 from orca_perf.scenarios.base import Scenario, ScenarioContext, ScenarioResult
 
@@ -26,6 +27,61 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_M2 = "M2"
 DEFAULT_M7 = "M7"
 DEFAULT_CUBE = "M1"          # 多开 / 梯度快验用轻样本
+
+
+def _start_gpu_sampler(settings, out_csv: Path) -> GpuEngineSampler | None:
+    sampling_cfg = getattr(settings, "sampling", {}) or {}
+    if not sampling_cfg.get("gpu_enabled"):
+        return None
+    counter = sampling_cfg.get("gpu_counter")
+    if not counter:
+        return None
+    gpu = GpuEngineSampler(str(counter), interval_s=max(1, int(round(float(sampling_cfg.get("interval_s", 1))))))
+    try:
+        gpu.start(out_csv)
+        return gpu
+    except OSError:
+        return None
+
+
+def _parse_gpu_csv(csv_path: Path) -> dict | None:
+    if not csv_path.exists() or csv_path.stat().st_size == 0:
+        return None
+    totals: list[float] = []
+    engine_cols = 0
+    try:
+        with open(csv_path, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
+            reader = csv.reader(f)
+            header = next(reader, None)
+            if not header or len(header) < 2:
+                return None
+            engine_cols = len(header) - 1
+            for row in reader:
+                if len(row) < 2:
+                    continue
+                vals: list[float] = []
+                for cell in row[1:]:
+                    txt = (cell or "").strip()
+                    if not txt:
+                        continue
+                    try:
+                        v = float(txt)
+                    except ValueError:
+                        continue
+                    if v >= 0.0:
+                        vals.append(v)
+                if vals:
+                    totals.append(sum(vals))
+    except OSError:
+        return None
+    if not totals:
+        return None
+    return {
+        "n": len(totals),
+        "engine_columns": engine_cols,
+        "gpu_util_mean_pct": round(sum(totals) / len(totals), 2),
+        "gpu_util_peak_pct": round(max(totals), 2),
+    }
 
 
 def _sample_path(ctx: ScenarioContext, default: str) -> Path:
@@ -41,6 +97,9 @@ class S5Idle(Scenario):
         s = ctx.settings
         duration = float(ctx.params.get("duration_s", 600))   # 方案：静置 10 分钟
         lr = dapp.launch(s.exe_path, s.process_names)
+        sampler = None
+        gpu_sampler = None
+        gpu_csv = ctx.store.dir / "gpu_samples.csv"
         try:
             time.sleep(20)                                    # 启动后沉降
             t0 = time.perf_counter()
@@ -48,21 +107,33 @@ class S5Idle(Scenario):
                                                detail=f"idle {duration}s"))
             sampler = ProcessSampler([lr.pid], s.sampling["interval_s"])
             sampler.start()
+            gpu_sampler = _start_gpu_sampler(s, gpu_csv)
             time.sleep(duration)
             samples = sampler.stop()
+            if gpu_sampler:
+                gpu_sampler.stop()
             sampler.save(ctx.store.dir / "samples.csv")
             ctx.store.append_event(TimingEvent("end", time.perf_counter(), time.time()))
             summary = summarize_samples(samples)
             # 稳态取后半段（剔除启动残留）
             half = samples[len(samples) // 2:] if samples else []
             steady = summarize_samples(half)
-            return ScenarioResult(ok=True, duration_ms=duration * 1000,
-                                  metrics={"duration_s": duration,
-                                           "sampling": summary,
-                                           "steady_state": steady})
+            metrics = {
+                "duration_s": duration,
+                "sampling": summary,
+                "steady_state": steady,
+            }
+            gpu_summary = _parse_gpu_csv(gpu_csv)
+            if gpu_summary:
+                metrics["gpu_sampling"] = gpu_summary
+            return ScenarioResult(ok=True, duration_ms=duration * 1000, metrics=metrics)
         except Exception as e:
             return ScenarioResult(ok=False, failure=str(e))
         finally:
+            if sampler:
+                sampler.stop()
+            if gpu_sampler:
+                gpu_sampler.stop()
             try:
                 dapp.quit_orca(lr.pid, graceful_s=30)
             except Exception:
@@ -78,27 +149,39 @@ class S5Render(Scenario):
         sample = _sample_path(ctx, DEFAULT_M2)
         lr = dapp.launch(s.exe_path, s.process_names)
         sampler = None
+        gpu_sampler = None
+        gpu_csv = ctx.store.dir / "gpu_samples.csv"
         try:
             dapp.load_model(lr.pid, sample, via="import")
             time.sleep(1.5)
             sampler = ProcessSampler([lr.pid], s.sampling["interval_s"])
             sampler.start()
+            gpu_sampler = _start_gpu_sampler(s, gpu_csv)
             t0 = time.perf_counter()
             ctx.store.append_event(TimingEvent("start", t0, time.time(),
                                                detail=f"render {duration}s"))
             dapp.rotate_viewport(lr.pid, seconds=duration)
             ctx.store.append_event(TimingEvent("end", time.perf_counter(), time.time()))
             samples = sampler.stop()
+            if gpu_sampler:
+                gpu_sampler.stop()
             sampler.save(ctx.store.dir / "samples.csv")
-            return ScenarioResult(ok=True, duration_ms=duration * 1000,
-                                  metrics={"duration_s": duration,
-                                           "sampling": summarize_samples(samples),
-                                           "note": "渲染负载；GPU 利用率口径见 6.3"})
+            metrics = {
+                "duration_s": duration,
+                "sampling": summarize_samples(samples),
+                "note": "渲染负载；GPU 利用率口径见 6.3",
+            }
+            gpu_summary = _parse_gpu_csv(gpu_csv)
+            if gpu_summary:
+                metrics["gpu_sampling"] = gpu_summary
+            return ScenarioResult(ok=True, duration_ms=duration * 1000, metrics=metrics)
         except Exception as e:
             return ScenarioResult(ok=False, failure=str(e))
         finally:
             if sampler:
                 sampler.stop()
+            if gpu_sampler:
+                gpu_sampler.stop()
             try:
                 dapp.quit_orca(lr.pid, graceful_s=30)
             except Exception:
@@ -113,26 +196,39 @@ class S5Compute(Scenario):
         sample = _sample_path(ctx, DEFAULT_M7)
         lr = dapp.launch(s.exe_path, s.process_names)
         sampler = None
+        gpu_sampler = None
+        gpu_csv = ctx.store.dir / "gpu_samples.csv"
         try:
             dapp.load_model(lr.pid, sample, via="import")
             sampler = ProcessSampler([lr.pid], s.sampling["interval_s"])
             sampler.start()
-            t0 = dapp.trigger_slice(lr.pid)
+            gpu_sampler = _start_gpu_sampler(s, gpu_csv)
+            r = dapp.slice_plate(lr.pid, timeout_s=int(ctx.params.get("slice_timeout_s", 900)))
+            t0, t_end = r["t_start"], r["t_end"]
             ctx.store.append_event(TimingEvent("start", t0, time.time(),
                                                detail=f"compute {sample.name}"))
-            dapp.wait_slice_done(timeout_s=int(ctx.params.get("slice_timeout_s", 900)), pid=lr.pid)
-            t_end = time.perf_counter()
-            ctx.store.append_event(TimingEvent("end", t_end, time.time()))
+            ctx.store.append_event(TimingEvent("end", t_end, time.time(),
+                                               detail=r.get("evidence", "win32_action_btn_enabled")))
             samples = sampler.stop()
+            if gpu_sampler:
+                gpu_sampler.stop()
             sampler.save(ctx.store.dir / "samples.csv")
-            return ScenarioResult(ok=True, duration_ms=round((t_end - t0) * 1000, 1),
-                                  metrics={"sampling": summarize_samples(samples),
-                                           "sample": sample.name})
+            metrics = {
+                "sampling": summarize_samples(samples),
+                "sample": sample.name,
+                "end_evidence": r.get("evidence", "win32_action_btn_enabled"),
+            }
+            gpu_summary = _parse_gpu_csv(gpu_csv)
+            if gpu_summary:
+                metrics["gpu_sampling"] = gpu_summary
+            return ScenarioResult(ok=True, duration_ms=round((t_end - t0) * 1000, 1), metrics=metrics)
         except Exception as e:
             return ScenarioResult(ok=False, failure=str(e))
         finally:
             if sampler:
                 sampler.stop()
+            if gpu_sampler:
+                gpu_sampler.stop()
             try:
                 dapp.quit_orca(lr.pid, graceful_s=30)
             except Exception:
@@ -220,15 +316,15 @@ class S5Gradient(Scenario):
                         dapp.load_model(lr.pid, sample, via="import")
                         sampler = ProcessSampler([lr.pid], s.sampling["interval_s"])
                         sampler.start()
-                        t0 = dapp.trigger_slice(lr.pid)
-                        dapp.wait_slice_done(timeout_s=int(ctx.params.get("slice_timeout_s", 900)), pid=lr.pid)
-                        dur = (time.perf_counter() - t0) * 1000
+                        r = dapp.slice_plate(lr.pid, timeout_s=int(ctx.params.get("slice_timeout_s", 900)))
+                        dur = (r["t_end"] - r["t_start"]) * 1000
                         samples = sampler.stop()
                         results.append({
                             "tier_pct": pct,
                             "gradient_record": rec.__dict__ if rec else None,
                             "launch_ms": round(t_launch, 1) if t_launch else None,
                             "slice_ms": round(dur, 1),
+                            "end_evidence": r.get("evidence", "win32_action_btn_enabled"),
                             "sampling": summarize_samples(samples),
                         })
                     finally:
@@ -260,11 +356,11 @@ class S5Cores(Scenario):
                     if cores is not None:
                         applied = stress.limit_cpu_cores(lr.pid, cores)
                     dapp.load_model(lr.pid, sample, via="import")
-                    t0 = dapp.trigger_slice(lr.pid)
-                    dapp.wait_slice_done(timeout_s=int(ctx.params.get("slice_timeout_s", 900)), pid=lr.pid)
-                    dur = (time.perf_counter() - t0) * 1000
+                    r = dapp.slice_plate(lr.pid, timeout_s=int(ctx.params.get("slice_timeout_s", 900)))
+                    dur = (r["t_end"] - r["t_start"]) * 1000
                     results.append({"cores": cores, "affinity": applied,
-                                    "slice_ms": round(dur, 1)})
+                                    "slice_ms": round(dur, 1),
+                                    "end_evidence": r.get("evidence", "win32_action_btn_enabled")})
                 finally:
                     dapp.quit_orca(lr.pid, graceful_s=20)
             ctx.store.append_event(TimingEvent("end", time.perf_counter(), time.time()))

@@ -21,15 +21,39 @@ class S3Slice(Scenario):
     def execute(self, ctx: ScenarioContext) -> ScenarioResult:
         store, fe = ctx.store, ctx.four_elements
         pid = int(ctx.params["pid"])
+        if ctx.params.get("subdivision_check"):
+            try:
+                r = dapp.trigger_subdivision_check(
+                    pid, accept_warning=bool(ctx.params.get("accept_warning", False)),
+                )
+                return ScenarioResult(
+                    ok=True,
+                    duration_ms=r.get("duration_ms"),
+                    metrics={
+                        "subdivision_check": True,
+                        "dialog_triggered": bool(r.get("dialog_triggered")),
+                        "dialog_title": r.get("dialog_title", ""),
+                        "dialog_body": r.get("dialog_body", ""),
+                        "action": r.get("action", ""),
+                        "menu_item": r.get("menu_item", ""),
+                    },
+                )
+            except Exception as e:
+                return ScenarioResult(ok=False, failure=str(e))
+
+        slice_all = bool(ctx.params.get("slice_all", False))
         with sampling_window(ctx, pid, settle_s=0.0):  # 1Hz 采样；退出时（计时已结束）汇总
             try:
-                r = dapp.slice_plate(pid, timeout_s=fe.timeout_s)   # 点「切片单盘」→ 主按钮可用（控件状态机）
+                r = (dapp.slice_plate(pid, timeout_s=fe.timeout_s, slice_all=True)
+                     if slice_all else dapp.slice_plate(pid, timeout_s=fe.timeout_s))
                 t_start, t_end = r["t_start"], r["t_end"]
-                store.append_event(TimingEvent("start", t_start, time.time(), detail="win32_slice_btn"))
+                slice_mode = r.get("slice_mode") or ("all" if slice_all else "plate")
+                store.append_event(TimingEvent("start", t_start, time.time(), detail=f"win32_slice_{slice_mode}"))
                 store.append_event(TimingEvent("end", t_end, time.time(), detail=r["evidence"]))
                 duration_ms = (t_end - t_start) * 1000
                 metrics = {
                     "process_preset": (ctx.params.get("prep") or {}).get("process") or "",
+                    "slice_mode": slice_mode,
                     "end_evidence": r["evidence"],
                     "slice_retried": r["retried"],
                     "slice_dialogs": r["dialogs"],

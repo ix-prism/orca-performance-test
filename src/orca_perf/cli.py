@@ -197,6 +197,7 @@ def cmd_suite(args) -> int:
                     params["effective_prep"] = prep
                 if scen == "S4":
                     params["out_dir"] = str(out_dir)
+                    params["format"] = getattr(args, "format", "gcode")
                 o = eng.run_scenario(scen, cache, repeat_index=i, params=params)
             finally:
                 try:
@@ -279,6 +280,8 @@ def cmd_run(args) -> int:
         # 单跑 S4 的产物目录默认值（与 suite 一致，按次建目录避免串产物）
         params["out_dir"] = str((s.data_root / "cache" / "products" /
                                  ("run_" + _t.strftime("%Y%m%d_%H%M%S"))).resolve())
+    if scen == "S4":
+        params.setdefault("format", getattr(args, "format", "gcode"))
 
     eng = Engine(device_id=args.device, operator=args.operator)
     cache = CacheMode(args.cache)
@@ -757,6 +760,8 @@ def main(argv=None) -> int:
     suite.add_argument("--case-filter", default=None,
                        help="case-set 内按来源机型/文件名子串过滤（如 Bambu 或 卡皮巴拉）")
     suite.add_argument("--out-dir", default=None, help="S4 产物目录（默认 data/cache/products/suite_<ts>）")
+    suite.add_argument("--format", choices=["gcode", "3mf_normal", "3mf_compact", "stl"], default="gcode",
+                       help="S4 导出格式（默认纯 *.gcode）")
     suite.add_argument("--min-free-gb", type=float, default=8.0)
     suite.add_argument("--device", default="")
     suite.add_argument("--operator", default="")
@@ -786,6 +791,8 @@ def main(argv=None) -> int:
     run.add_argument("--perf-trace", action="store_true", dest="perf_trace",
                      help="S7_FPS：开启 ORCA_PERF_TRACE 画布帧/提交打点（需 orca-test-bridge 插装包，诊断用）")
     run.add_argument("--out-dir", default=None)
+    run.add_argument("--format", choices=["gcode", "3mf_normal", "3mf_compact", "stl"], default="gcode",
+                     help="S4 导出格式（默认纯 *.gcode）")
     run.add_argument("--min-free-gb", type=float, default=8.0)
     run.add_argument("--param", action="append", default=[], help="key=value，可重复")
     run.add_argument("--device", default="")

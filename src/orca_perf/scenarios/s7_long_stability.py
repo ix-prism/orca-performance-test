@@ -59,6 +59,7 @@ class S7LongStability(Scenario):
         ws_series: list[float] = []        # 工作集（备查）
         priv_series: list[float] = []      # Private Bytes（判定口径）
         nudge_log: list[str] = []
+        evidences: list[str] = []
         try:
             # 预置：导入一次 + 首轮切片（首轮无需微调，fresh state 即 dirty）
             dapp.load_model(pid, sample, via="import")
@@ -71,9 +72,10 @@ class S7LongStability(Scenario):
                     v = "0.205" if (i % 2 == 1) else "0.21"
                     dapp.nudge_layer_height(pid, v)
                     nudge_log.append(v)
-                t0 = dapp.trigger_slice(pid)
-                dapp.wait_slice_done(timeout_s=timeout_s, pid=pid)
-                dur = (time.perf_counter() - t0) * 1000
+                r = dapp.slice_plate(pid, timeout_s=timeout_s)
+                dur = (r["t_end"] - r["t_start"]) * 1000
+                if r.get("evidence"):
+                    evidences.append(str(r["evidence"]))
                 time.sleep(settle_s)                    # 固定时点静置
                 priv, ws = _mem_mb(pid)
                 durations.append(round(dur, 1))
@@ -128,6 +130,7 @@ class S7LongStability(Scenario):
                     "leak_suspect": leak_suspect,
                     "leak_note": leak_note,
                     "recompute_verified": all(d >= min_slice_ms for d in durations),
+                    "end_evidences": evidences,
                     "settle_s": settle_s,
                 })
         except Exception as e:

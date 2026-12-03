@@ -49,3 +49,14 @@
 
 - 测试包拆分为「发布包黑盒 / bridge 插装」两部分、bridge 功能规划（坐标查询、完成判定接口、trace span 扩充、trace-only 构建等）——见 orca-misc。
 - computer-use 类方案（如 cua）不进入测量层。
+
+## P1 纯 Win32 / wx GUI 自动化扩展完成情况（2026-12-03）
+
+围绕「未插装正式发布包完成剩余 S2–S7 测试场景」已完成以下能力（源码依据与用法见 [docs/GUI_WIN32_AUTOMATION.md](docs/GUI_WIN32_AUTOMATION.md)）：
+
+- **顶栏原生弹出菜单引擎（解决 `_MENU_BROKEN`）**：基于 `BBLTopbar.cpp` / `MainFrame.cpp` 源码验证，在 `src/orca_perf/driver/win32gui.py` 实现 `SetCursorPos` + 非阻塞 `WM_LBUTTONDOWN/UP` + `#32768` + `MN_GETHMENU` + 递归 `GetMenuItemInfoW` + `WM_COMMAND(wID)`（含 `OnMenuClose` 光标避让与 DPI 缩放适配、zh_CN/en_US 双语匹配）。
+- **M8 `StepMeshDialog` 确认修复**：新增 `click_wx_dialog_button` 按固定控件 ID `wxID_OK=5100` 向自绘 `Widgets/Button` (`wxWindowNR`) 发客户区 `WM_LBUTTONDOWN/UP`（兜底按钮 `VK_RETURN`），取代 `BM_CLICK` 与纯文本匹配。
+- **S4 多格式导出 + 写盘吞吐**：新增 `3mf_normal`（`Save Project as` / `Ctrl+Shift+S`）、`3mf_compact`（`Export Generic 3MF`）、`stl`（`Export all objects as one STL`）导出与产物结构校验，CLI `suite`/`run` 支持 `--format`，并统一输出 `export_mb_s`。
+- **S3 `Slice all` / M4 百万面细分弹窗 / 3MF 参数扫描工厂**：支持主工具栏 `Slice all（切片所有盘）` 模式切换；支持 3D 画布右击上下文菜单触发 `细分网格 / Subdivision mesh` 并检测/操作 >100 万面 `WarningDialog`（`WXID_YES/NO`）；`core/project_norm.py` 新增 `S3_SWEEP_PRESETS`、`make_param_variant_3mf` 与 `build_sweep_variants` 生成带预设核对的变体 3MF（含树状支撑 `tree(auto)`）。
+- **S6 UI 对话框响应场景**：新增 `src/orca_perf/scenarios/s6_dialogs.py` 并在 `scenarios/__init__.py` 注册 `"S6"`，测量偏好设置 / 关于 / 校准弹窗首帧可见+可用延迟并自动关闭。
+- **S5 / S7_LS 去 OCR 化与 GPU 采样接入**：`S5_COMPUTE`、`S5_GRADIENT`、`S5_CORES` 与 `S7_LS` 全部迁移至零 OCR `dapp.slice_plate`；`S5_IDLE` / `S5_RENDER` / `S5_COMPUTE` 接入 `GpuEngineSampler` (`typeperf`) CSV 采集与解析汇总。

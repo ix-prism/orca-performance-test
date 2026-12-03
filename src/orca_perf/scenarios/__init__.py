@@ -6,6 +6,7 @@ from orca_perf.scenarios.s1_launch import S1Launch
 from orca_perf.scenarios.s2_load import S2Load
 from orca_perf.scenarios.s3_slice import S3Slice
 from orca_perf.scenarios.s4_export import S4Export
+from orca_perf.scenarios.s6_dialogs import S6Dialogs
 from orca_perf.scenarios.s7_long_stability import S7LongStability
 from orca_perf.scenarios.s7_fps import S7Fps
 from orca_perf.scenarios.s5_resource import (
@@ -17,6 +18,7 @@ REGISTRY: dict[str, type[Scenario]] = {
     "S2": S2Load,
     "S3": S3Slice,
     "S4": S4Export,
+    "S6": S6Dialogs,
     "S7_LS": S7LongStability,
     "S7_FPS": S7Fps,
     "S5_IDLE": S5Idle,

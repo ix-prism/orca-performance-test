@@ -17,7 +17,7 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 _PROFILE_META_KEYS = {
     "type",
@@ -348,3 +348,118 @@ def slice_input(src: Path, work_dir: Path, exe_path: str | Path) -> tuple[Path, 
     """prepare_input 的简版：(路径, config_mode, 工程原打印机)。"""
     r = prepare_input(src, work_dir, exe_path)
     return r["path"], r["config_mode"], r["source_printer"]
+
+
+# ---------------------------------------------------------------- S3 参数正交扫描 & 树状支撑 3MF 工厂
+
+S3_SWEEP_PRESETS: dict[str, dict[str, Any]] = {
+    "baseline_020": {
+        "layer_height": "0.2",
+        "wall_loops": "2",
+        "sparse_infill_density": "15%",
+        "enable_support": "0",
+    },
+    "layer_012": {"layer_height": "0.12"},
+    "layer_028": {"layer_height": "0.28"},
+    "walls_4": {"wall_loops": "4"},
+    "infill_10": {"sparse_infill_density": "10%"},
+    "infill_40": {"sparse_infill_density": "40%"},
+    "support_none": {"enable_support": "0"},
+    "support_normal": {"enable_support": "1", "support_type": "normal(auto)"},
+    "support_tree": {"enable_support": "1", "support_type": "tree(auto)"},
+}
+
+
+def make_param_variant_3mf(
+    src_3mf: Path,
+    dst_3mf: Path,
+    overrides: dict[str, Any],
+    exe_path: str | Path | None = None,
+    base_u1_cfg: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """生成只修补 `Metadata/project_settings.config` 的 S3 参数变体 3MF（绕过自绘左侧参数栏 OCR）。
+
+    - 原生 Snapmaker 工程保留原机/工艺底座，仅叠加 `overrides`；
+    - 第三方机型工程或无工程配置的裸 3MF，先构造 U1 标准化底座（复用重居中与 4 槽夹紧）再叠加 `overrides`；
+    - 强制清空 `post_process=[]` 并同步更新 `different_settings_to_system[0]`，确保导出 G-code
+      后可直接由 `gcode_check.verify_presets(..., r["expect"])` 逐项验证参数真生效。
+    """
+    src_3mf = Path(src_3mf)
+    dst_3mf = Path(dst_3mf)
+    if src_3mf.resolve() == dst_3mf.resolve():
+        raise ValueError("dst_3mf 不能覆盖原样本 src_3mf")
+    dst_3mf.parent.mkdir(parents=True, exist_ok=True)
+
+    src_cfg = read_project_settings(src_3mf)
+    src_printer = _first((src_cfg or {}).get("printer_settings_id") or (src_cfg or {}).get("printer_model") or "")
+    need_u1_norm = (src_cfg is None) or (bool(src_printer) and not src_printer.lower().startswith("snapmaker"))
+
+    work_src = src_3mf
+    tmp_norm: Path | None = None
+    try:
+        if need_u1_norm:
+            if base_u1_cfg is None:
+                if not exe_path:
+                    raise ValueError("第三方/裸 3MF 构造 U1 变体需要提供 exe_path 或 base_u1_cfg")
+                base_u1_cfg = build_u1_project_settings(Path(exe_path))
+            tmp_norm = dst_3mf.with_name(f".norm_{dst_3mf.name}")
+            make_u1_normalized_3mf(src_3mf, tmp_norm, base_u1_cfg)
+            work_src = tmp_norm
+            cfg = dict(read_project_settings(tmp_norm) or {})
+            mode = "u1_normalized_variant"
+        else:
+            cfg = dict(src_cfg or {})
+            mode = "native_variant"
+
+        for k, v in overrides.items():
+            cfg[k] = v
+        cfg["post_process"] = []
+
+        # 将所有被覆盖的键记入 different_settings_to_system 首项（工艺差异表），使 expectation() 强制校验
+        diff = cfg.get("different_settings_to_system")
+        diff_list = [str(x or "") for x in diff] if isinstance(diff, list) else ["", "", ""]
+        while len(diff_list) < 3:
+            diff_list.append("")
+        existing_keys = [k for k in diff_list[0].split(";") if k]
+        merged_keys = list(dict.fromkeys([*existing_keys, *overrides.keys()]))
+        diff_list[0] = ";".join(merged_keys)
+        cfg["different_settings_to_system"] = diff_list
+
+        _copy_with_project_settings(work_src, dst_3mf, cfg)
+    finally:
+        if tmp_norm is not None and tmp_norm.exists():
+            tmp_norm.unlink(missing_ok=True)
+
+    return {
+        "path": dst_3mf,
+        "config_mode": mode,
+        "source_printer": src_printer,
+        "overrides": dict(overrides),
+        "post_process_blanked": post_process_scripts(src_cfg),
+        "expect": expectation(dst_3mf, exe_path),
+    }
+
+
+def build_sweep_variants(
+    src_3mf: Path,
+    out_dir: Path,
+    variant_names: Sequence[str] | None = None,
+    exe_path: str | Path | None = None,
+    base_u1_cfg: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """按 `S3_SWEEP_PRESETS` 批量生成正交参数对比与树状支撑 3MF 副本列表。"""
+    src_3mf = Path(src_3mf)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    names = list(variant_names) if variant_names is not None else list(S3_SWEEP_PRESETS.keys())
+    out: list[dict[str, Any]] = []
+    for name in names:
+        if name not in S3_SWEEP_PRESETS:
+            raise KeyError(f"未知 S3 扫描预设: {name!r}（可选: {sorted(S3_SWEEP_PRESETS)}）")
+        dst = out_dir / f"{src_3mf.stem}__{name}.3mf"
+        info = make_param_variant_3mf(
+            src_3mf, dst, S3_SWEEP_PRESETS[name], exe_path=exe_path, base_u1_cfg=base_u1_cfg,
+        )
+        info["variant"] = name
+        out.append(info)
+    return out
