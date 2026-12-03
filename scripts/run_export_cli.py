@@ -31,7 +31,7 @@ from typing import Any
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from orca_perf.config import get_export_cases, get_settings
+from orca_perf.config import case_path, get_export_cases, get_settings
 from orca_perf.env import fingerprint as envfp
 from orca_perf.monitor.sampler import ProcessSampler, summarize_samples
 from orca_perf.parser import gcode_check
@@ -860,7 +860,7 @@ def _load_checkpoint(ckpt_path: Path) -> dict[str, dict[str, Any]]:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Snapmaker Orca 100-model headless CLI performance baseline")
     ap.add_argument("--exe", default=DEFAULT_EXE)
-    ap.add_argument("--models-dir", default=None, help="覆盖 export_cases.yaml 中的模型目录")
+    ap.add_argument("--models-dir", default=None, help="覆盖模型目录（默认模型仓库 real/，按用例 ID 命名；也接受原文件名的旧目录）")
     ap.add_argument("--limit", type=int, default=0, help="最多跑前 N 条（0=全部）")
     ap.add_argument("--ids", default=None, help="指定用例 ID，逗号分隔")
     ap.add_argument("--max-mb", type=float, default=0, help="跳过大于该体积(MB)的模型（0=不限）")
@@ -922,7 +922,7 @@ def main() -> int:
                 )
                 continue
 
-            p = src / c["file"]
+            p = case_path(src, c)
             print(
                 f"[{idx}/{len(cases)}] {cid} ({c['printer']}, {c['size_mb']}MB, {c['plates']}盘) {c['file']} ...",
                 flush=True,

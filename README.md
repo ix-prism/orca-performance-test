@@ -25,7 +25,7 @@ run.bat samples --verify                                                   # 登
 ```
 
 `config/samples.yaml` 的 `models_root` 指向该仓库（环境变量 `ORCA_PERF_MODELS_ROOT` 可覆盖）。
-M1–M4 / M6 / M7 / MB 是真实 3MF 工程（来自 100 个真实用例全集的代表），M5 / M8（STEP）与 `*_gen` 是程序化样本。
+M1–M7 / MB 是真实 3MF 工程（从 100 个真实用例全集中按样本矩阵挑出的代表；全集也在模型仓库 `real/`，供 100 例批量脚本使用），M8（STEP）与 `*_gen` 是程序化样本；统一工艺 preset 也在模型仓库 `presets/`。
 
 ## 场景与命令总览
 
@@ -67,7 +67,7 @@ M1–M4 / M6 / M7 / MB 是真实 3MF 工程（来自 100 个真实用例全集�
 | `scripts/run_gui_baseline_100.py` | **100 模型真实 GUI 全链基线**（纯 Win32 控件句柄状态机、零 OCR 计时；覆盖 S1 热启动、S2 打开工程、S3「切片单盘」、S4 纯 `*.gcode` 导出+刀路校验、全进程树 `Private Bytes` 峰值；支持 `--resume` 与 `--report-only`） | `python scripts/run_gui_baseline_100.py --exe <exe> --out-prefix data/reports/gui_v1`<br>断点续跑：`--resume`；仅重绘报告：`--report-only`；覆盖模型目录：`--models-dir <dir>` |
 | `scripts/compare_gui_baselines.py` | **双版本 GUI 基线 A/B 对比**：按 8%（耗时）/ 5%（内存）红线判定 `PASS/REGRESSION`，输出 S3 切片核心对照、状态翻转与 Top 10 退化/加速模型 | `python scripts/compare_gui_baselines.py --base base.json --cand cand.json --out diff.md` |
 | `scripts/run_l1_suite.py` | **L1 零插装基线**：`datadir_golden` 复制 + `ORCA_STARTUP_PROFILE=1`（`T_show`/`T_ready` 阶段拆解）+ 三档 CLI 切片（`small`/`multi`/`tree`） | `python scripts/run_l1_suite.py --exe <exe> --runs 3 --tag <tag>` |
-| `scripts/run_export_cli.py` | **100 模型无头 CLI 批量基线**：`--slice 1` 串行测加载+切片+导出，支持第三方 Bambu 3MF 临时副本 U1 标准化（热床居中 + 挤出机槽位映射）；与 GUI runner 一样屏蔽工程内 `post_process` 并核对实际预设（`preset_check` 列） | `python scripts/run_export_cli.py --exe <exe> --models-dir <dir>` |
+| `scripts/run_export_cli.py` | **100 模型无头 CLI 批量基线**：`--slice 1` 串行测加载+切片+导出，支持第三方 Bambu 3MF 临时副本 U1 标准化（热床居中 + 挤出机槽位映射）；与 GUI runner 一样屏蔽工程内 `post_process` 并核对实际预设（`preset_check` 列） | `python scripts/run_export_cli.py --exe <exe>`（默认读模型仓库 `real/`；`--models-dir <dir>` 可指向别的目录） |
 
 辅助工具：`scripts/gen_samples.py`（样本生成/登记）、`scripts/gen_step_m8.py`（M8 STEP 生成）、`scripts/export_preset.py`（统一 preset 展开入库）、`scripts/probe_selectors.py`（换版本重标 UI）、`scripts/probe_step_import.py`（STEP 导入时序标定）、`scripts/calibrate_ocr.py`（OCR 精度标定）。
 

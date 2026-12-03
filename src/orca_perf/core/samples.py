@@ -46,6 +46,28 @@ def models_root() -> Path:
     return (p if p.is_absolute() else PROJECT_ROOT / p).resolve()
 
 
+SAMPLE_CACHE = PROJECT_ROOT / "data" / "cache" / "samples"
+
+
+def _materialize_xz(src: Path, expect_sha: str | None) -> Path:
+    """`<name>.xz` → `data/cache/samples/<name>`（流式解压，原子改名）。登记的 sha256 是解压后内容的；
+    缓存已在且一致则直接复用，不一致就重新解压，解压后仍不一致报错（样本漂移）。"""
+    import lzma
+    target = SAMPLE_CACHE / src.stem
+    if target.exists() and (not expect_sha or _sha256(target) == expect_sha):
+        return target
+    SAMPLE_CACHE.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".part")
+    with lzma.open(src, "rb") as fin, open(tmp, "wb") as fout:
+        while chunk := fin.read(1 << 22):
+            fout.write(chunk)
+    if expect_sha and _sha256(tmp) != expect_sha:
+        tmp.unlink(missing_ok=True)
+        raise ValueError(f"解压后 sha256 与登记不一致（样本漂移）: {src}")
+    tmp.replace(target)
+    return target
+
+
 def resolve_sample(sample_id: str) -> SampleEntry:
     """按登记表解析样本：路径存在性即时校验（sha256 校验见 verify_library）。"""
     reg = get_samples()["samples"]
@@ -62,6 +84,8 @@ def resolve_sample(sample_id: str) -> SampleEntry:
                 f"到 {models_root()}，或设 ORCA_PERF_MODELS_ROOT；含 LFS 文件需 git lfs pull）")
         if path.stat().st_size < 1024 and path.read_bytes().startswith(b"version https://git-lfs"):
             raise FileNotFoundError(f"样本 {sample_id} 是未拉取的 LFS 指针: {path}（在模型仓库执行 git lfs pull）")
+        if path.suffix == ".xz":     # 压缩入库的派生样本（如 M9 大 G-code）：解压到缓存后使用
+            path = _materialize_xz(path, entry.get("sha256"))
     else:
         path = Path(raw_path) if raw_path else None
         if path is not None and not path.is_absolute():
@@ -124,17 +148,21 @@ def _verify_preset() -> dict:
     row = {"sample": "preset", "registered": False, "exists": False,
            "sha256_ok": None, "optional": False, "detail": ""}
     reg = get_samples().get("preset") or {}
-    raw = reg.get("path")
-    if not raw:
+    repo_path, raw = reg.get("repo_path"), reg.get("path")
+    if not repo_path and not raw:
         row["optional"] = True
-        row["detail"] = "未登记 preset（samples.yaml preset.path）"
+        row["detail"] = "未登记 preset（samples.yaml preset.repo_path）"
         return row
     row["registered"] = True
-    path = Path(raw) if Path(raw).is_absolute() else PROJECT_ROOT / raw
+    if repo_path:            # 统一 preset 入模型仓库（与样本同一来源、同一 sha256 防漂移）
+        path = models_root() / repo_path
+    else:
+        path = Path(raw) if Path(raw).is_absolute() else PROJECT_ROOT / raw
     row["exists"] = path.exists()
     if not path.exists():
-        row["optional"] = True
-        row["detail"] = f"preset 文件不存在（可选；可运行 python scripts/export_preset.py 生成）: {path}"
+        row["optional"] = not repo_path
+        row["detail"] = (f"preset 文件不存在: {path}（模型仓库未克隆或未更新？）" if repo_path else
+                         f"preset 文件不存在（可选；可运行 python scripts/export_preset.py 生成）: {path}")
         return row
     expect = reg.get("sha256")
     if not expect:

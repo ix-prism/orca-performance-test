@@ -43,7 +43,7 @@ PROJECT_ROOT = SCRIPTS_DIR.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-from orca_perf.config import get_export_cases, get_settings  # noqa: E402
+from orca_perf.config import case_path, get_export_cases, get_settings  # noqa: E402
 from orca_perf.driver.signals import wait_file_write_complete  # noqa: E402
 from orca_perf.monitor.sampler import ProcessSampler, Sample, summarize_samples  # noqa: E402
 from orca_perf.core import project_norm as pn  # noqa: E402
@@ -1178,7 +1178,7 @@ def _suppress_memory_warning():
 def main() -> int:
     ap = argparse.ArgumentParser(description="Snapmaker Orca 100-model real GUI performance baseline (Win32 + PrintWindow)")
     ap.add_argument("--exe", default=DEFAULT_EXE)
-    ap.add_argument("--models-dir", default=None, help="覆盖 export_cases.yaml 中的模型目录")
+    ap.add_argument("--models-dir", default=None, help="覆盖模型目录（默认模型仓库 real/，按用例 ID 命名；也接受原文件名的旧目录）")
     ap.add_argument("--s1-runs", type=int, default=5, help="S1 热启动采样次数（另加 1 次预热；0=跳过）")
     ap.add_argument("--ids", default=None, help="指定用例 ID，逗号分隔")
     ap.add_argument("--limit", type=int, default=0, help="最多跑前 N 条")
@@ -1268,7 +1268,7 @@ def main() -> int:
                     )
                     continue
 
-                p = src / c["file"]
+                p = case_path(src, c)
                 print(f"[{idx}/{len(cases)}] {cid} ({c['printer']}, {c['size_mb']}MB, {c['plates']}盘) {c['file']} ...", flush=True)
                 r = run_one_gui_case(
                     str(exe_path),

@@ -181,5 +181,15 @@ def get_export_cases() -> tuple[Path, list[dict]]:
     scripts/gen_export_cases.py 扫描生成，sha256 用于每轮防漂移校验。
     """
     data = _load_yaml(CONFIG_DIR / "export_cases.yaml")
-    src = Path(os.path.expandvars(data.get("source_dir", "")))
+    if data.get("source") == "models_repo":       # 100 例已全部入模型仓库 real/（文件名 = 用例 ID）
+        from orca_perf.core.samples import models_root
+        src = models_root() / "real"
+    else:
+        src = Path(os.path.expandvars(data.get("source_dir", "")))
     return src, list(data.get("cases") or [])
+
+
+def case_path(src: Path, case: dict) -> Path:
+    """用例文件：模型仓库按用例 ID 命名（`GC001.3mf`），旧的原始目录按原文件名；两种都认。"""
+    by_id = Path(src) / f"{case['id']}.3mf"
+    return by_id if by_id.exists() else Path(src) / case["file"]

@@ -90,7 +90,7 @@ def cmd_suite(args) -> int:
     # 解析样本列表：[(name, path)]
     items: list[tuple[str, Path | None]] = []
     if args.case_set:
-        from orca_perf.config import get_export_cases
+        from orca_perf.config import case_path, get_export_cases
         src, cases = get_export_cases()
         if not src.exists():
             print(f"用例集源目录不存在: {src}", file=sys.stderr)
@@ -107,7 +107,7 @@ def cmd_suite(args) -> int:
             print("用例集过滤后为空（检查 --case-ids / --case-filter）", file=sys.stderr)
             return 2
         for c in cases:
-            p = src / c["file"]
+            p = case_path(src, c)
             if not p.exists():
                 print(f"用例 {c['id']} 文件缺失: {p}", file=sys.stderr)
                 return 2

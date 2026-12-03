@@ -11,7 +11,7 @@ samples:
   M2: {name: 中等文件,    spec: "5–50MB，10–50万面",            formats: [3MF],  repo_path: "real/GC078.3mf", case_id: GC078, sha256: "641d06a0a497dd69a1e454798d787d66475d485fe316999347b67fa2fefcc37c", faces: 314976}
   M3: {name: 大文件,      spec: ">100MB 或 100–300万面",        formats: [3MF],  repo_path: "real/GC051.3mf", case_id: GC051, sha256: "d13bd33dc4def8a1e2065337d119fa3b9167061a9c3cde9c027c6a4995b9ef61", faces: 2439630}
   M4: {name: 超高面数,    spec: "300万–1000万面（单盘 70 件）",  formats: [3MF],  repo_path: "real/GC002.3mf", case_id: GC002, sha256: "460d80d9a4e10cabfee73df6356c8eeaa51d2adfe8c8d20a984c7d48f3c2b756", faces: 8074780}
-  M5: {name: 复杂几何,    spec: "薄壁/晶格多孔/大量悬垂（程序化）", formats: [STL], repo_path: "generated/M5_complex.stl", sha256: "152bacdd8f42e9f309bee8bb974a5fd1fea8e90c265dabc16ccf95c5d75805a9", faces: 648}
+  M5: {name: 复杂几何,    spec: "薄壁尖塔 / 大量悬垂与拱桥 / 细小孤岛（新天鹅堡，单盘多色）", formats: [3MF], repo_path: "real/GC072.3mf", case_id: GC072, sha256: "2632ee0a360c07fca21a006dfde7fdf086e0218715c141811a83f578f97c7cae", faces: 607072}
   M6:
     name: 多盘工程
     spec: "单个 3MF 19 盘 / 367 件"
@@ -20,7 +20,8 @@ samples:
     case_id: GC071
     sha256: "2785418e6f5c48eb004d7e3274d126ee4ab6e4e9472d7e2e5f96b45327877a58"
     faces: 1094144
-    main_plate: null          # TODO: 指定主测非空盘盘号（防空盘假快）
+    main_plate: 1             # 1-based；19 盘全部非空。驱动打开工程后切的就是第 1 盘（24 件 / 约 17.5 万面），与 100 模型基线「多盘第 1 盘」口径一致
+    heaviest_plate: 18        # 最重的盘（28 件 / 约 65 万面），驱动支持切盘后做压力对照
     expected_objects: 367
   M7: {name: 满盘工程,    spec: "单盘 34 件",                   formats: [3MF],  repo_path: "real/GC067.3mf", case_id: GC067, sha256: "c9d3047057e2feeebe3e0b09f4eba377d3cb879648243b19511a6787945acb46", faces: 1156018}
   M8:
@@ -32,12 +33,13 @@ samples:
     # Orca 导入偏差（app_config linear_defletion/angle_defletion 默认值）；
     # 导入时会弹 "Step file import parameters" 对话框，框架自动确认并记 metrics
     tessellation_deviation: {linear_mm: 0.003, angle_rad: 0.5, split_compound: false}
-  M9: {name: 大 G-code,   spec: ">100MB 切片产物（由切片派生，不入库）", formats: [gcode], path: "cases/models/M9/M9_large.gcode", sha256: null, faces: null}
+  M9: {name: 大 G-code,   spec: ">100MB 切片产物：正式版 v2.4.2 命令行切 M4（GC002）第 1 盘，121.6MB / 441 万运动段", formats: [gcode], repo_path: "derived/M9_GC002_plate1.gcode.xz", sha256: "2b4e5c87378be88752af352525dd4e799341b386435e48942a6805466a4bb725", packed_sha256: "676f87e2ae357c749fab7364ff6b2070483297a27371715d1f369f5285e0d7fa", faces: null}   # 解压到 data/cache/samples/ 后使用（scripts/gen_m9_gcode.py 生成）
   MB: {name: 机型迁移工程, spec: "Bambu Lab P1S 工程，打开时迁移到 U1", formats: [3MF], repo_path: "real/GC004.3mf", case_id: GC004, sha256: "44a99f895a030c4b51e904648ee6de70e7c101a8d3af700414952d0df25d7996", faces: 2154360}
   # 程序化对照样本（几何确定、无工程配置；不替代上面的真实样本）
   M1_gen: {name: 程序化小文件, formats: [STL], repo_path: "generated/M1_small.stl", sha256: "8dfb732fd43fdc3547aa776f722c313c9a4325a95dd982da4364056a9898f6b5", faces: 65536}
   M2_gen: {name: 程序化中等文件, formats: [STL], repo_path: "generated/M2_medium.stl", sha256: "3f8c5b2b231f1f29115d6ac0cda6fed29ba0805dd5335d32a9702e99f215af4f", faces: 490000}
   M3_gen: {name: 程序化大文件, formats: [3MF], repo_path: "generated/M3_big.3mf", sha256: "74430065bff0d3252ad99de16f6bd96325d6348d97e262feb7616ac5f0c0ec36", faces: 1000000}
+  M5_gen: {name: 程序化复杂几何, formats: [STL], repo_path: "generated/M5_complex.stl", sha256: "152bacdd8f42e9f309bee8bb974a5fd1fea8e90c265dabc16ccf95c5d75805a9", faces: 648}
   M7_gen: {name: 程序化满盘, formats: [3MF], repo_path: "generated/M7_fullplate.3mf", sha256: "b3fdf29002eea4b7ea55988b3033eec6ef05fcd76e96d38ceeca187ea274d68b", faces: 100352}
 
   # Orca「添加基本体」同款几何（scripts/gen_primitives.py，U1 side = 27mm）：最简单模型的加载 / 切片 / 导出基线
@@ -48,7 +50,9 @@ samples:
 
 # 切片配置入库（4.2）：统一 preset 导出的 JSON，参与哈希校验防参数漂移
 preset:
-  # 0.20mm Standard @Snapmaker U1 (0.4 nozzle)，按 inherits 链展开后的完整配置；
-  # 重新冻结：python scripts/export_preset.py（换版本后重跑）
-  path: "cases/presets/process_0_20mm_standard_atsnapmaker_u1_0_4_nozzle.json"
-  sha256: "63ce7249778cd69d3302aa629dd5793b2683838e19a6bb99c8f8c462d61ab4ee"
+  # 0.20mm Standard @Snapmaker U1 (0.4 nozzle)，按 inherits 链展开后的完整配置（136 键），存在模型仓库 presets/。
+  # 来源：正式版 v2.4.2 自带预设（Snapmaker 预设包 02.03.09.00；与插桩包 e8f1aa06d6 展开结果一致）。
+  # 换被测版本后重新冻结：python scripts/export_preset.py --exe <被测包>/snapmaker-orca.exe
+  repo_path: "presets/process_0_20mm_standard_atsnapmaker_u1_0_4_nozzle.json"
+  source: "Snapmaker Orca v2.4.2 release（exe sha256 011109a2…），profiles 02.03.09.00"
+  sha256: "9d8382419b84ef5cb227222f283f6e278bb981053cd3898e3b4567312b5ce79b"
