@@ -34,7 +34,8 @@ samples:
     # 导入时会弹 "Step file import parameters" 对话框，框架自动确认并记 metrics
     tessellation_deviation: {linear_mm: 0.003, angle_rad: 0.5, split_compound: false}
   M9: {name: 大 G-code,   spec: ">100MB 切片产物：正式版 v2.4.2 命令行切 M4（GC002）第 1 盘，121.6MB / 441 万运动段", formats: [gcode], repo_path: "derived/M9_GC002_plate1.gcode.xz", sha256: "2b4e5c87378be88752af352525dd4e799341b386435e48942a6805466a4bb725", packed_sha256: "676f87e2ae357c749fab7364ff6b2070483297a27371715d1f369f5285e0d7fa", faces: null}   # 解压到 data/cache/samples/ 后使用（scripts/gen_m9_gcode.py 生成）
-  MB: {name: 机型迁移工程, spec: "Bambu Lab P1S 工程，打开时迁移到 U1", formats: [3MF], repo_path: "real/GC004.3mf", case_id: GC004, sha256: "44a99f895a030c4b51e904648ee6de70e7c101a8d3af700414952d0df25d7996", faces: 2154360}
+  MB: {name: 机型迁移工程, spec: "Bambu Lab P3C 工程（英招·巡天，Bambu Studio 2.09）：26 盘 / 111 件 / 15 耗材，176MB，打开时迁移到 U1；S3 切第 1 盘", formats: [3MF], repo_path: "real/GC119.3mf", case_id: GC119, sha256: "c7133996bcd8d4a8ff5b3bb4a693b6b41e9b546b441b111f00161bd2c5bbd360", faces: 10111646}
+  MB_P1S: {name: 机型迁移工程（旧 MB）, spec: "Bambu Lab P1S 工程，单盘 215 万面；2026-12-03 前的 MB，保留作对照", formats: [3MF], repo_path: "real/GC004.3mf", case_id: GC004, sha256: "44a99f895a030c4b51e904648ee6de70e7c101a8d3af700414952d0df25d7996", faces: 2154360}
   # 程序化对照样本（几何确定、无工程配置；不替代上面的真实样本）
   M1_gen: {name: 程序化小文件, formats: [STL], repo_path: "generated/M1_small.stl", sha256: "8dfb732fd43fdc3547aa776f722c313c9a4325a95dd982da4364056a9898f6b5", faces: 65536}
   M2_gen: {name: 程序化中等文件, formats: [STL], repo_path: "generated/M2_medium.stl", sha256: "3f8c5b2b231f1f29115d6ac0cda6fed29ba0805dd5335d32a9702e99f215af4f", faces: 490000}
