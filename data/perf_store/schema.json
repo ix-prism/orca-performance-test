@@ -1,0 +1,456 @@
+{
+  "schema_version": "2.0",
+  "description": "Fixed incremental performance test ledger for Snapmaker Orca (S1-S7).",
+  "incremental_rules": {
+    "add_build": "Creates build or fills only pending slots and missing model IDs unless overwrite=True.",
+    "merge_slot": "Validates slot key against slot_catalog; refuses overwriting measured slot unless overwrite=True.",
+    "history_order": "Builds in perf_history.json are sorted ascending by (order_ts, build_id)."
+  },
+  "slot_count": 30,
+  "slot_catalog": [
+    {
+      "key": "S1.hot",
+      "group": "S1",
+      "slot": "hot",
+      "label": "热启动",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "n",
+        "valid_n",
+        "t_show_s",
+        "t_ready_s",
+        "visible_s",
+        "interactive_s",
+        "private_peak_mb",
+        "ws_peak_mb"
+      ]
+    },
+    {
+      "key": "S1.cold",
+      "group": "S1",
+      "slot": "cold",
+      "label": "冷启动",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "n",
+        "defender_whitelist",
+        "t_show_s",
+        "t_ready_s",
+        "private_peak_mb"
+      ]
+    },
+    {
+      "key": "S1.with_file",
+      "group": "S1",
+      "slot": "with_file",
+      "label": "带关联文件启动 M2",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "sample",
+        "n",
+        "t_show_s",
+        "t_ready_s"
+      ]
+    },
+    {
+      "key": "S1.first_wizard",
+      "group": "S1",
+      "slot": "first_wizard",
+      "label": "首次安装向导启动",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "n",
+        "t_show_s",
+        "t_ready_s"
+      ]
+    },
+    {
+      "key": "S2.project_hot",
+      "group": "S2",
+      "slot": "project_hot",
+      "label": "工程/模型热加载",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "cases_total",
+        "cases_passed",
+        "median_s",
+        "p90_s",
+        "sum_s",
+        "by_bucket"
+      ]
+    },
+    {
+      "key": "S2.project_cold",
+      "group": "S2",
+      "slot": "project_cold",
+      "label": "冷缓存加载",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "cases_total",
+        "median_s",
+        "p90_s"
+      ]
+    },
+    {
+      "key": "S2.drag",
+      "group": "S2",
+      "slot": "drag",
+      "label": "拖拽导入",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "cases_total",
+        "median_s"
+      ]
+    },
+    {
+      "key": "S2.step_m8",
+      "group": "S2",
+      "slot": "step_m8",
+      "label": "STEP 装配体 M8 细分加载",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "n",
+        "median_s",
+        "step_dialog_ms",
+        "deviation"
+      ]
+    },
+    {
+      "key": "S3.slice_single",
+      "group": "S3",
+      "slot": "slice_single",
+      "label": "单盘切片全链路",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "cases_total",
+        "cases_passed",
+        "median_s",
+        "p90_s",
+        "sum_s",
+        "by_bucket"
+      ]
+    },
+    {
+      "key": "S3.gcode_gen",
+      "group": "S3",
+      "slot": "gcode_gen",
+      "label": "切片内 G-code 生成阶段",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "cases_measured",
+        "median_s",
+        "p90_s",
+        "sum_s",
+        "rate_mb_s",
+        "priv_delta_sum_mb"
+      ]
+    },
+    {
+      "key": "S3.tree_support",
+      "group": "S3",
+      "slot": "tree_support",
+      "label": "树状支撑对比",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "median_s",
+        "tree_support_ms"
+      ]
+    },
+    {
+      "key": "S3.multi_plate_all",
+      "group": "S3",
+      "slot": "multi_plate_all",
+      "label": "M6 多盘全盘切片",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "sample",
+        "plates",
+        "duration_s"
+      ]
+    },
+    {
+      "key": "S3.m4_subdivision",
+      "group": "S3",
+      "slot": "m4_subdivision",
+      "label": "M4 细分超 100 万面确认弹窗",
+      "phase": "P1",
+      "unit": "bool",
+      "fields": [
+        "dialog_triggered",
+        "duration_s"
+      ]
+    },
+    {
+      "key": "S3.param_sweep",
+      "group": "S3",
+      "slot": "param_sweep",
+      "label": "切片参数正交变量扫描",
+      "phase": "P1",
+      "unit": "matrix",
+      "fields": [
+        "matrix"
+      ]
+    },
+    {
+      "key": "S4.gcode",
+      "group": "S4",
+      "slot": "gcode",
+      "label": "纯 *.gcode 落盘导出",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "cases_passed",
+        "median_s",
+        "p90_s",
+        "sum_s",
+        "total_gcode_mb",
+        "throughput_mb_s_med"
+      ]
+    },
+    {
+      "key": "S4.export_3mf_normal",
+      "group": "S4",
+      "slot": "export_3mf_normal",
+      "label": "3MF 常规另存",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "median_s",
+        "size_mb"
+      ]
+    },
+    {
+      "key": "S4.export_3mf_compact",
+      "group": "S4",
+      "slot": "export_3mf_compact",
+      "label": "3MF 精简另存",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "median_s",
+        "size_mb"
+      ]
+    },
+    {
+      "key": "S4.export_stl",
+      "group": "S4",
+      "slot": "export_stl",
+      "label": "STL 模型导出",
+      "phase": "P0",
+      "unit": "s",
+      "fields": [
+        "median_s",
+        "size_mb"
+      ]
+    },
+    {
+      "key": "S5.chain_mem",
+      "group": "S5",
+      "slot": "chain_mem",
+      "label": "全链路内存与 CPU 峰值",
+      "phase": "P0",
+      "unit": "MB",
+      "fields": [
+        "cases_passed",
+        "private_peak_med_mb",
+        "private_peak_p90_mb",
+        "private_peak_max_mb",
+        "ws_peak_med_mb",
+        "cpu_peak_med_pct",
+        "stages_med_mb"
+      ]
+    },
+    {
+      "key": "S5.idle_10min",
+      "group": "S5",
+      "slot": "idle_10min",
+      "label": "空载静置 10 分钟",
+      "phase": "P1",
+      "unit": "MB",
+      "fields": [
+        "duration_s",
+        "cpu_mean_pct",
+        "private_steady_mb",
+        "gpu_util_pct",
+        "vram_shared_mb",
+        "threads_peak",
+        "handles_peak"
+      ]
+    },
+    {
+      "key": "S5.render_5min",
+      "group": "S5",
+      "slot": "render_5min",
+      "label": "M2 旋转渲染 5 分钟",
+      "phase": "P1",
+      "unit": "%",
+      "fields": [
+        "duration_s",
+        "cpu_mean_pct",
+        "private_peak_mb",
+        "gpu_util_pct",
+        "vram_shared_mb"
+      ]
+    },
+    {
+      "key": "S5.compute_m7",
+      "group": "S5",
+      "slot": "compute_m7",
+      "label": "M7 满盘切片计算峰值",
+      "phase": "P1",
+      "unit": "MB",
+      "fields": [
+        "cpu_peak_pct",
+        "private_peak_mb",
+        "threads_peak",
+        "handles_peak"
+      ]
+    },
+    {
+      "key": "S5.multi_instance",
+      "group": "S5",
+      "slot": "multi_instance",
+      "label": "2/4 多开并发资源",
+      "phase": "P1",
+      "unit": "MB",
+      "fields": [
+        "x2",
+        "x4"
+      ]
+    },
+    {
+      "key": "S5.mem_gradient",
+      "group": "S5",
+      "slot": "mem_gradient",
+      "label": "内存预占用梯度 0/25/50/75%",
+      "phase": "P1",
+      "unit": "s",
+      "fields": [
+        "tiers"
+      ]
+    },
+    {
+      "key": "S5.cpu_cores",
+      "group": "S5",
+      "slot": "cpu_cores",
+      "label": "CPU 4 核 vs 全核扩展性",
+      "phase": "P1",
+      "unit": "s",
+      "fields": [
+        "cores_4_s",
+        "cores_all_s"
+      ]
+    },
+    {
+      "key": "S6.dialogs",
+      "group": "S6",
+      "slot": "dialogs",
+      "label": "高频对话框首帧可交互",
+      "phase": "P2",
+      "unit": "ms",
+      "fields": [
+        "repeat",
+        "items"
+      ]
+    },
+    {
+      "key": "S7.fps",
+      "group": "S7",
+      "slot": "fps",
+      "label": "M3 渲染帧率 rotate/pan/zoom",
+      "phase": "P1",
+      "unit": "fps",
+      "fields": [
+        "frame_source",
+        "n",
+        "rotate_fps",
+        "pan_fps",
+        "zoom_fps",
+        "low_1pct_fps"
+      ]
+    },
+    {
+      "key": "S7.long_stability",
+      "group": "S7",
+      "slot": "long_stability",
+      "label": "30 次满盘长稳与内存泄漏",
+      "phase": "P1",
+      "unit": "MB/cyc",
+      "fields": [
+        "cycles",
+        "mem_slope_mb_per_cycle",
+        "dur_slope_ms_per_cycle",
+        "leak_suspect"
+      ]
+    },
+    {
+      "key": "S7.big_gcode_m9",
+      "group": "S7",
+      "slot": "big_gcode_m9",
+      "label": "M9 >100MB G-code 查看与滚动",
+      "phase": "P1",
+      "unit": "s",
+      "fields": [
+        "load_s",
+        "scroll_fps"
+      ]
+    },
+    {
+      "key": "S7.low_spec_ref",
+      "group": "S7",
+      "slot": "low_spec_ref",
+      "label": "16GB 低配真机参考",
+      "phase": "P1",
+      "unit": "MB",
+      "fields": [
+        "device",
+        "oom_boundary_mb",
+        "m7_slice_s"
+      ]
+    }
+  ],
+  "model_keys": [
+    "id",
+    "file",
+    "sha256",
+    "printer",
+    "plates",
+    "model_mb",
+    "ok",
+    "fail_stage",
+    "config_mode",
+    "preset_check",
+    "s2_load_s",
+    "s3_slice_s",
+    "gcode_gen_s",
+    "s4_export_s",
+    "total_s2_s4_s",
+    "idle_private_mb",
+    "post_load_private_mb",
+    "s2_private_peak_mb",
+    "s3_private_peak_mb",
+    "s4_private_peak_mb",
+    "private_peak_mb",
+    "ws_peak_mb",
+    "cpu_peak_pct",
+    "threads_peak",
+    "handles_peak",
+    "gcode_mb",
+    "motion_segments",
+    "export_mb_s",
+    "gcode_gen_priv_delta_mb",
+    "reason"
+  ]
+}
