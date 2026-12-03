@@ -118,6 +118,10 @@ void BBLTopbar::OnMouseLeftDown(wxMouseEvent& event) {
      ```powershell
      python -m orca_perf.cli run --scenario S6 --param repeat=10 --param dialogs=preferences,about,calib_temp,calib_pa
      ```
+   - **真机实测关键细节（2026-12-03）**：
+     - 派发命令使用非阻塞 `PostMessageW(main_hwnd, WM_COMMAND, wID, 0)`（不能用 `SendMessageTimeout(2000ms)`，否则模态 `ShowModal()` 阻塞会导致每个对话框耗时虚增 +2000ms）；
+     - 窗口差集快照 `before_hwnds` 仅记录触发前**可见**窗口（`Temp_Calibration_Dlg` / `PA_Calibration_Dlg` 在 `MainFrame.cpp:3057` 为单例缓存指针，关闭后仅隐藏不销毁，否则第 2 次打开会被误跳过）；
+     - 关闭弹窗统一优先发 `PostMessageW(dlg_hwnd, WM_CLOSE, 0, 0)`（仅在未关闭时尝试 `WXID_CANCEL`，**严禁点击 OK**，以免触发温度塔/PA 校准生成动作），并过滤同进程 `UAC_InputIndicatorOverlayWnd` / `MSCTFIME UI` 系统覆盖窗。
 
 5. **S5 与 S7_LS 零 OCR 迁移 + GPU 采样**：
    - `S5_COMPUTE` / `S5_GRADIENT` / `S5_CORES` 与 `S7_LS` 已从旧 `trigger_slice + OCR wait_slice_done` 迁移至纯 Win32 `dapp.slice_plate`（`50ms` HWND 状态机）。
@@ -161,3 +165,13 @@ python scripts/perf_store.py validate
 ```
 
 所有 Win32 驱动与菜单单测（`tests/test_win32_gui_automation.py`）均通过 Mock `win32gui.u32` 与 pywinauto 句柄完成，**不会向宿主机桌面注入真实鼠标/键盘事件**。
+
+### 6.1 真机最小测试集验证记录（2026-12-03，v2.4.2 portable，隔离桌面 `fg=0`）
+
+| 场景 | 样本 / 格式 | 结果 | 实测耗时 | 关键证据 |
+|---|---|---|---:|---|
+| S1 | 热启动（`n=1`） | PASS | `27,914.7 ms` | 双里程碑可见/可交互 |
+| S2 | `P_cube` / `M1` / `M8 (STEP)` | 3/3 PASS | `1,737.9` / `4,543.3` / `3,017.6 ms` | `File -> 导入`/`打开项目` 原生菜单；M8 `step_param_dialog=True` (`wxID_OK=5100`) |
+| S3 | `P_cube` / `M1` | 2/2 PASS | `702.4` / `7,875.4 ms` | `win32_action_btn_enabled` |
+| S4 | `P_cube` (`gcode` / `3mf_normal` / `3mf_compact` / `stl`) | 4/4 PASS | `540.4` / `633.6` / `524.3` / `305.0 ms` | G-code 刀路+预设核对、3MF ZIP/配置校验、二进制 STL 面数校验 |
+| S6 | `preferences` / `about` / `calib_temp` / `calib_pa` (`×2`) | PASS | 中位 `1632.0` / `216.8` / `155.1` / `227.2 ms` | `win32_dialog_visible_enabled`，`WM_CLOSE` 自动清理 |

@@ -12,7 +12,7 @@
 | 1 | **合并两套 GUI 驱动**（✅ 2026-12-02 完成，见下） | `scripts/run_gui_baseline_100.py` 的纯 Win32 HWND + PrintWindow 状态机（零 OCR 计时）与预设处理（原生 U1 工程原样测；Bambu 工程只替换临时副本的 `project_settings.config` 为展平的 U1 0.20mm Standard，标 `u1_normalized`）并入引擎的 S2/S3/S4，取代 OCR 终点与下拉切换工艺（X99 150% 缩放下工艺下拉弹层出不来，S3/S4 预置失败）。完成标准：S2/S3/S4 都走引擎、产出 run 目录，能被 `baseline create/compare` 直接消费 |
 | 2 | **统一判退口径** | `settings.yaml` 时间红线已改为 8%（规范 P0 门槛），黄线 5%；`stats.verdict.check_l1_regression`（8% + 切片 2×基线极差）与 `report/compare.py` 三层判定、`scripts/compare_gui_baselines.py` 收敛到同一套判定函数，避免同一数据三处结论不一致 |
 | 3 | ~~**模型来源统一到模型仓库**~~ | ✅ 2026-12-03：100 个真实用例全部入模型仓库 `real/`（2.4GB，>50MB 的 5 个走 LFS），`export_cases.yaml` 改为 `source: models_repo`；GUI 批量、CLI 批量、`suite --case-set export` 都经 `config.case_path()` 按用例 ID 取文件（旧目录按原文件名仍可用 `--models-dir`），100 例 sha256 全部吻合 |
-| 4 | **M8 STEP 导入** | 发布包 v2.4.2 上「Step file import parameters」框的自绘「确认」点击失效（冒烟 1/1 失败，合成样本跑 8 轮失败 1 轮）；修复前 v1 不含 M8 组 |
+| 4 | ~~**M8 STEP 导入**~~ | ✅ 2026-12-03：新增 `click_wx_dialog_button` 按固定控件 ID `wxID_OK=5100` 对自绘 `Widgets/Button`（`wxWindowNR`）发送客户区 `WM_LBUTTONDOWN/UP`（兜底按钮 `VK_RETURN`），v2.4.2 便携包隔离桌面实测通过（`step_param_dialog=True`，`3.02s`） |
 | 5 | **X99 采集 v1** | v2.4.2 portable（GitHub Releases，签名有效）：S1 已有 10 轮（T_ready 中位 13.20s，CV 0.4%）；补 S2（M1–M7、MB）/ S3（M2、M3、M4、M7）/ S4（M2、M7）各 n=10 → `baseline create --tier v1` → 评审 → `promote` |
 | 6 | **主力机设备基线** | 方案主基线设备是 pt_work_pc / DESKTOP-HRD69UA（X99 为远程参考机，数据单列）：在主力机按同一流程建 v1；DESKTOP-HRD69UA 指纹待真机登记 |
 | 7 | **执行机环境** | 正式采集前：高性能电源（suite 前后切换并恢复）、Defender 白名单、`settings.yaml` 填 `channel` / `install_method`、`run.bat golden` 用被测包重建 |

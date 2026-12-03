@@ -66,10 +66,12 @@ M1–M7 / MB 是真实 3MF 工程（从 100 个真实用例全集中按样本矩
 |---|---|---|
 | `scripts/run_gui_baseline_100.py` | **100 模型真实 GUI 全链基线**（纯 Win32 控件句柄状态机、零 OCR 计时；覆盖 S1 热启动、S2 打开工程、S3「切片单盘」、S4 纯 `*.gcode` 导出+刀路校验、全进程树 `Private Bytes` 峰值；支持 `--resume` 与 `--report-only`） | `python scripts/run_gui_baseline_100.py --exe <exe> --out-prefix data/reports/gui_v1`<br>断点续跑：`--resume`；仅重绘报告：`--report-only`；覆盖模型目录：`--models-dir <dir>` |
 | `scripts/compare_gui_baselines.py` | **双版本 GUI 基线 A/B 对比**：按 8%（耗时）/ 5%（内存）红线判定 `PASS/REGRESSION`，输出 S3 切片核心对照、状态翻转与 Top 10 退化/加速模型 | `python scripts/compare_gui_baselines.py --base base.json --cand cand.json --out diff.md` |
+| `scripts/perf_store.py` | **规范化增量性能账本（Schema v2.0）**：固化 S1–S7 共 30 个测试槽位与单模型明细（`data/perf_store/`），支持 `add-build` / `merge-slot` 增量回填与 `validate` 校验 | `python scripts/perf_store.py validate`<br>`python scripts/perf_store.py merge-slot --build-id <id> --slot S6.dialogs --json-file <json> --rebuild-dashboard` |
+| `scripts/build_perf_dashboard.py` | **离线纯白 HTML 性能看板**：从 `data/perf_store/perf_history.json` 生成单文件离线看板（版本 A/B 对比、多版本历史趋势、测试覆盖矩阵，支持交互勾选与居中分歧变化条） | `python scripts/build_perf_dashboard.py`（输出 `data/reports/Snapmaker_Orca_AB性能看板.html`） |
 | `scripts/run_l1_suite.py` | **L1 零插装基线**：`datadir_golden` 复制 + `ORCA_STARTUP_PROFILE=1`（`T_show`/`T_ready` 阶段拆解）+ 三档 CLI 切片（`small`/`multi`/`tree`） | `python scripts/run_l1_suite.py --exe <exe> --runs 3 --tag <tag>` |
 | `scripts/run_export_cli.py` | **100 模型无头 CLI 批量基线**：`--slice 1` 串行测加载+切片+导出，支持第三方 Bambu 3MF 临时副本 U1 标准化（热床居中 + 挤出机槽位映射）；与 GUI runner 一样屏蔽工程内 `post_process` 并核对实际预设（`preset_check` 列） | `python scripts/run_export_cli.py --exe <exe>`（默认读模型仓库 `real/`；`--models-dir <dir>` 可指向别的目录） |
 
-辅助工具：`scripts/gen_samples.py`（样本生成/登记）、`scripts/gen_step_m8.py`（M8 STEP 生成）、`scripts/export_preset.py`（统一 preset 展开入库）、`scripts/probe_selectors.py`（换版本重标 UI）、`scripts/probe_step_import.py`（STEP 导入时序标定）、`scripts/calibrate_ocr.py`（OCR 精度标定）。
+辅助工具：`scripts/gen_samples.py`（样本生成/登记）、`scripts/gen_step_m8.py`（M8 STEP 生成）、`scripts/export_preset.py`（统一 preset 展开入库）、`scripts/probe_selectors.py`（换版本重标 UI）、`scripts/probe_step_import.py`（STEP 导入时序标定）、`scripts/calibrate_ocr.py`（OCR 精度标定）。纯 Win32/wx GUI 自动化源码机制与用法详见 [docs/GUI_WIN32_AUTOMATION.md](docs/GUI_WIN32_AUTOMATION.md)。
 
 ---
 
@@ -109,18 +111,18 @@ python scripts/run_trial.py        # → data/reports/试采报告_*.md
 
 ---
 
-## 能力状态（2026-12-02）
+## 能力状态（2026-12-03）
 
 | 能力 | 状态 | 说明 |
 |---|---|---|
 | S1 启动 | ✅ 真机验证 | 日志锚点计时（`T_show` / `T_ready`）；`startup_dialogs` 非空＝上轮非优雅退出，数据需审视 |
-| S2 加载 | ✅ 本机 + X99（v2.4.2，150%） | 工程 3MF「打开项目」/ STL·STEP 导入；纯 Win32 控件状态机终点（零 OCR），与 100 模型 runner 共用 `driver/win32gui.py` |
-| S3 切片 | ✅ 本机 + X99 | 点「切片单盘」→ 主按钮可用且切片按钮禁用（HWND 50ms 轮询）；预置：原生工程原样、第三方工程 U1 标准化副本 |
-| S4 导出 | ✅ 本机 + X99 | 工具栏 split button →「导出G-code文件」→ 纯 `*.gcode`；刀路校验 + 实际预设核对 + `post_process` 为空 |
-| S5 资源（6 子场景） | ✅ 快验通过 | 采样含全部子进程；多开完成判据降级为 CPU 静默（证据字段标注） |
-| S6 对话框 | ⏸ 批次三 | 低优先级 |
-| S7 长稳 / 帧率 | ✅ / ✅ | 长稳 30 轮约 2–3h；帧率 PresentMon 2.x，PresentMon 无帧时（X99：NVIDIA OpenGL 窗口化）自动改用 ETW Present 帧源 |
-| 判定链路 | ✅ | 黄线观察区红线、小样本 P90 复测、资源佐证终判 |
+| S2 加载 | ✅ 本机 + X99（v2.4.2） | 工程 3MF「打开项目」/ STL·STEP 导入（顶栏原生 `#32768 + MN_GETHMENU + WM_COMMAND`，隔离桌面可用）；M8 STEP 参数框经 `wxID_OK=5100` 自动确认；纯 Win32 控件状态机终点（零 OCR） |
+| S3 切片 | ✅ 本机 + X99 | 点「切片单盘 / 切片所有盘（`--param slice_all=1`）」→ 主按钮可用且切片按钮禁用（HWND 50ms 轮询）；支持 M4 百万面细分弹窗检查（`--param subdivision_check=1`）及 `project_norm.build_sweep_variants` 参数扫描/树状支撑 3MF 工厂 |
+| S4 导出 | ✅ 本机 + X99 | 支持 `--format gcode\|3mf_normal\|3mf_compact\|stl` 四格式导出与完整性校验（纯 `*.gcode` 含刀路与实际预设核对 + `post_process` 为空），统一记录 `export_mb_s` 写盘吞吐 |
+| S5 资源（6 子场景） | ✅ 快验通过 | `S5_COMPUTE`/`S5_GRADIENT`/`S5_CORES` 已去 OCR 化改用 `slice_plate`；`S5_IDLE`/`S5_RENDER`/`S5_COMPUTE` 接入 `GpuEngineSampler (typeperf)`；采样含全部子进程 |
+| S6 对话框 | ✅ 本机验证 | 覆盖 `preferences`/`about`/`calib_temp`/`calib_pa` 等高频对话框；非阻塞 `PostMessage(WM_COMMAND)` 触发 + 仅可见窗口快照兼容单例隐藏窗 + `WM_CLOSE` 自动关闭（零 OCR） |
+| S7 长稳 / 帧率 | ✅ / ✅ | 长稳 `S7_LS` 已迁移至零 OCR `slice_plate`；帧率 PresentMon 2.x，PresentMon 无帧时（X99：NVIDIA OpenGL 窗口化）自动改用 ETW Present 帧源 |
+| 判定链路与看板 | ✅ | 黄线观察区红线、小样本 P90 复测、资源佐证终判；`scripts/perf_store.py` 30 槽位增量账本 + `scripts/build_perf_dashboard.py` 离线 HTML 看板 |
 
 ---
 
@@ -157,8 +159,9 @@ OCR 判定终点时精度为 ±半个轮询周期（默认 0.25s），毫秒级�
 | S2 加载 | 文件对话框点「打开」前一刻 | 控件状态机（零 OCR）：进度窗（标题含 载入/加载）消失或窗口标题变为新文件名，且「切片单盘」可见、无阻塞弹窗；错误弹窗早停 | 唤起文件对话框；工程打开后 2.5s 预设落地等待 |
 | S3 切片 | 点「切片单盘」前一刻（窗口消息） | 工具栏主按钮可用且「切片单盘」禁用（HWND 50ms 轮询）；未启动自动重点一次 | 预置（原生工程原样 / 第三方 U1 标准化副本） |
 | S4 导出 | 另存对话框点「保存」前一刻 | 文件出现，且 大小>0 + 稳定≥1s + 句柄释放 | 工具栏 split button 切到「导出G-code文件」（控件定位，无坐标/OCR）、输入路径、产物校验 |
-| S5 资源 | —（无耗时指标） | — | —（指标是采样窗口内峰值/稳态） |
-| S7_LS 长稳 | 每轮：层高微调 + Ctrl+R | 每轮「走线类型」出现 | 回准备页、微调动作 |
+| S5 资源 | —（无耗时指标） | — | —（指标是采样窗口内峰值/稳态及可选 `typeperf` GPU 利用率） |
+| S6 对话框 | 非阻塞 `PostMessage(WM_COMMAND)` 派发前一刻 | 目标对话框可见且 `IsWindowEnabled == True`（10ms 轮询，零 OCR） | 顶栏弹出菜单定位与 `wID` 读取、`WM_CLOSE` 关闭清理 |
+| S7_LS 长稳 | 每轮：参数微调后点「切片单盘」 | 每轮主按钮可用且「切片单盘」禁用（HWND 50ms 轮询，零 OCR） | 回准备页、微调动作、静置采样 |
 | S7_FPS 帧率 | 第一个注入事件（QPC） | 最后一个注入事件（QPC） | 启动与模型加载；帧数据只取注入窗口内。帧源 `--frame-source auto`：PresentMon 有帧用它，缺失或未归因到被测进程（如 X99）时用 ETW DxgKrnl Present 间隔（同义于 MsBetweenPresents），所用帧源写进 `metrics.frames.frame_source`，基线只同源比较 |
 
 **S4 导出细则（最容易误解的部分）**
