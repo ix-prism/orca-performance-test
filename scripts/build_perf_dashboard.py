@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import statistics
 import time
 from pathlib import Path
@@ -277,6 +278,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       </div>
     </div>
     <div class="ctrl-group">
+      <select class="ver-sel" id="sel-dataset" style="display:none" title="切换展示数据集"></select>
       <button class="btn" id="btn-import" title="支持拖入或选择 perf_history / build / gui_*.json">+ 导入 JSON</button>
       <button class="btn" id="btn-export-hist" title="下载当前合集 perf_history.json">导出数据</button>
       <input type="file" id="file-input" accept=".json" multiple hidden>
@@ -467,7 +469,7 @@ python scripts/perf_store.py validate</pre>
     </details>
   </section>
 
-  <footer>离线单文件看板 · 生成时间：__NOW_STR__</footer>
+  <footer id="page-footer">离线单文件看板 · 生成时间：__NOW_STR__</footer>
 </main>
 
 <div class="svg-tip" id="svg-tip"></div>
@@ -1573,8 +1575,69 @@ document.querySelectorAll('#cov-tabs .tab').forEach(b => b.addEventListener('cli
   b.classList.add('active'); curCovFilter = b.dataset.cf; renderCoverage();
 }));
 
+function applyHistoryPayload(d, sourceLabel) {
+  const builds = normalizeImportedJson(d, sourceLabel || 'perf_history.json');
+  Object.keys(BUILDS).forEach(k => delete BUILDS[k]);
+  ORDER = [];
+  builds.forEach(b => {
+    const id = b.build_id || b.id;
+    if (!id) return;
+    BUILDS[id] = b;
+    if (!ORDER.includes(id)) ORDER.push(id);
+  });
+  sortOrder();
+  const dc = (d && Array.isArray(d.default_compare)) ? d.default_compare : [];
+  idA = (dc[0] && BUILDS[dc[0]]) ? dc[0] : (ORDER[Math.max(0, ORDER.length - 2)] || ORDER[0] || '');
+  idB = (dc[1] && BUILDS[dc[1]]) ? dc[1] : (ORDER[ORDER.length - 1] || '');
+  anchorId = (d && d.anchor_build_id && BUILDS[d.anchor_build_id]) ? d.anchor_build_id : (ORDER[0] || '');
+  if (d && Array.isArray(d.slot_catalog) && d.slot_catalog.length) INIT.slot_catalog = d.slot_catalog;
+  if (d && d.thresholds) INIT.thresholds = d.thresholds;
+  const sampleCount = Math.max(...ORDER.map(id => (BUILDS[id].models || []).length), 0);
+  curView = (sampleCount > 0 && sampleCount <= 20) ? 'all' : 'gain';
+  document.querySelectorAll('#view-tabs .tab').forEach(x => x.classList.toggle('active', x.dataset.v === curView));
+  syncSelectors();
+  renderAll();
+  const ft = document.getElementById('page-footer');
+  if (ft && sourceLabel) ft.textContent = `实时数据源：${sourceLabel} · 静态展示模式`;
+}
+
+async function loadRemoteHistory(url) {
+  if (!url || typeof fetch !== 'function') return false;
+  try {
+    const resp = await fetch(url, { cache: 'no-cache' });
+    if (!resp.ok) return false;
+    const data = await resp.json();
+    applyHistoryPayload(data, url);
+    return true;
+  } catch (_err) {
+    return false;
+  }
+}
+
 syncSelectors();
 renderAll();
+
+// Static-server mode: auto-fetch external JSON over http(s) and wire dataset switcher
+(function initStaticServerMode() {
+  const dsSel = document.getElementById('sel-dataset');
+  const datasets = Array.isArray(INIT.datasets) ? INIT.datasets : [];
+  const isHttp = typeof window !== 'undefined' && window.location && /^https?:$/i.test(String(window.location.protocol || ''));
+  let queryData = '';
+  try {
+    if (typeof window !== 'undefined' && window.location && window.location.search && typeof URLSearchParams === 'function') {
+      queryData = new URLSearchParams(window.location.search).get('data') || '';
+    }
+  } catch (_e) {}
+
+  if (dsSel && datasets.length > 1) {
+    dsSel.innerHTML = datasets.map(d => `<option value="${esc(d.url)}">${esc(d.label)}</option>`).join('');
+    dsSel.value = queryData || INIT.data_url || datasets[0].url;
+    dsSel.style.display = 'inline-block';
+    dsSel.addEventListener('change', e => { loadRemoteHistory(e.target.value); });
+  }
+  const targetUrl = queryData || (isHttp ? (INIT.data_url || '') : '');
+  if (isHttp && targetUrl) loadRemoteHistory(targetUrl);
+})();
 </script>
 </body>
 </html>
@@ -1588,6 +1651,8 @@ def build_dashboard(
     samples_yaml_path: Path = DEFAULT_SAMPLES_YAML,
     title: str = "Snapmaker Orca 性能看板",
     brand: str = "Orca 性能看板",
+    data_url: str = "",
+    datasets: list[dict[str, str]] | None = None,
 ) -> Path:
     history = json.loads(history_path.read_text(encoding="utf-8"))
     builds = [_compact_build(b) for b in (history.get("builds") or [])]
@@ -1632,6 +1697,8 @@ def build_dashboard(
         "slot_catalog": history.get("slot_catalog") or [],
         "builds": builds,
         "catalog": cat_map,
+        "data_url": data_url,
+        "datasets": datasets or [],
     }
     payload_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     html_doc = (
@@ -1646,6 +1713,69 @@ def build_dashboard(
     return out_path
 
 
+def _sync_store_dir(src_dir: Path, dst_dir: Path) -> bool:
+    if not (src_dir / "perf_history.json").is_file():
+        return False
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    for fname in ("schema.json", "perf_history.json"):
+        sp = src_dir / fname
+        if sp.is_file():
+            shutil.copy2(sp, dst_dir / fname)
+    src_builds = src_dir / "builds"
+    if src_builds.is_dir():
+        dst_builds = dst_dir / "builds"
+        if dst_builds.exists():
+            shutil.rmtree(dst_builds)
+        dst_builds.mkdir(parents=True, exist_ok=True)
+        for bp in sorted(src_builds.glob("*.json")):
+            shutil.copy2(bp, dst_builds / bp.name)
+    return True
+
+
+def export_web_site(
+    web_dir: Path,
+    basic_store_dir: Path = FORK_ROOT / "data" / "perf_store_basic",
+    full_store_dir: Path = FORK_ROOT / "data" / "perf_store",
+    catalog_path: Path = DEFAULT_CATALOG,
+    samples_yaml_path: Path = DEFAULT_SAMPLES_YAML,
+) -> Path:
+    """Export a self-contained static web root (`index.html` + `data/perf_store*/`)."""
+    web_dir = Path(web_dir)
+    web_dir.mkdir(parents=True, exist_ok=True)
+    data_root = web_dir / "data"
+
+    datasets: list[dict[str, str]] = []
+    default_hist: Path | None = None
+    default_url = ""
+
+    if _sync_store_dir(basic_store_dir, data_root / "perf_store_basic"):
+        u = "./data/perf_store_basic/perf_history.json"
+        datasets.append({"id": "basic", "label": "基本模型 (13)", "url": u})
+        default_hist = data_root / "perf_store_basic" / "perf_history.json"
+        default_url = u
+
+    if _sync_store_dir(full_store_dir, data_root / "perf_store"):
+        u = "./data/perf_store/perf_history.json"
+        datasets.append({"id": "full", "label": "全量模型 (100)", "url": u})
+        if default_hist is None:
+            default_hist = data_root / "perf_store" / "perf_history.json"
+            default_url = u
+
+    if default_hist is None:
+        raise FileNotFoundError(f"No perf_history.json found in {basic_store_dir} or {full_store_dir}")
+
+    return build_dashboard(
+        history_path=default_hist,
+        out_path=web_dir / "index.html",
+        catalog_path=catalog_path,
+        samples_yaml_path=samples_yaml_path,
+        title="Snapmaker Orca 性能看板",
+        brand="Orca 性能看板",
+        data_url=default_url,
+        datasets=datasets,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Build Snapmaker Orca Performance Dashboard HTML")
     ap.add_argument("--history", type=Path, default=DEFAULT_HISTORY)
@@ -1654,7 +1784,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--title", default="Snapmaker Orca 性能看板")
     ap.add_argument("--brand", default="Orca 性能看板")
+    ap.add_argument("--data-url", default="", help="Relative/HTTP JSON URL to auto-fetch when served over http(s)")
+    ap.add_argument("--export-web", type=Path, default=None, help="Export static web server root (index.html + data/)")
     args = ap.parse_args(argv)
+    if args.export_web:
+        out = export_web_site(
+            args.export_web,
+            catalog_path=args.catalog,
+            samples_yaml_path=args.samples_yaml,
+        )
+        print(f"Exported Static Web Site: {args.export_web} (entry: {out}, {out.stat().st_size} bytes)")
+        return 0
     out = build_dashboard(
         args.history,
         args.out,
@@ -1662,6 +1802,7 @@ def main(argv: list[str] | None = None) -> int:
         samples_yaml_path=args.samples_yaml,
         title=args.title,
         brand=args.brand,
+        data_url=args.data_url,
     )
     print(f"Generated Dashboard: {out} ({out.stat().st_size} bytes)")
     return 0

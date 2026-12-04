@@ -287,3 +287,33 @@ def test_completed_template_fields_and_cli_run_ingestion(tmp_path: Path) -> None
     assert b3["scenarios"]["S5"]["compute_m7"]["gpu_util_pct"] == 18.5
     assert b3["scenarios"]["S5"]["compute_m7"]["vram_shared_mb"] == 512.0
     assert perf_store.validate_store(store) == []
+
+
+def test_export_web_site_directory_layout(tmp_path: Path) -> None:
+    basic = tmp_path / "perf_store_basic"
+    full = tmp_path / "perf_store"
+    for d in (basic, full):
+        d.mkdir()
+        (d / "schema.json").write_text(json.dumps(perf_store.build_schema_doc(), ensure_ascii=False), encoding="utf-8")
+
+    s1 = _make_legacy_json(tmp_path / "b_basic.json", "250-196-aaa", "2026-12-01 10:00:00", include_gen=True)
+    s2 = _make_legacy_json(tmp_path / "b_full.json", "250-197-bbb", "2026-12-02 10:00:00", include_gen=True)
+    perf_store.add_or_merge_build(basic, perf_store.parse_source_to_build(s1, build_id="250-196-aaa"), "b_basic.json")
+    perf_store.add_or_merge_build(full, perf_store.parse_source_to_build(s2, build_id="250-197-bbb"), "b_full.json")
+
+    web_dir = tmp_path / "web"
+    entry = build_perf_dashboard.export_web_site(
+        web_dir=web_dir,
+        basic_store_dir=basic,
+        full_store_dir=full,
+        catalog_path=tmp_path / "missing_catalog.json",
+    )
+    assert entry == web_dir / "index.html" and entry.is_file()
+    assert (web_dir / "data" / "perf_store_basic" / "perf_history.json").is_file()
+    assert (web_dir / "data" / "perf_store_basic" / "builds" / "250-196-aaa.json").is_file()
+    assert (web_dir / "data" / "perf_store" / "perf_history.json").is_file()
+    assert (web_dir / "data" / "perf_store" / "builds" / "250-197-bbb.json").is_file()
+    html_txt = entry.read_text(encoding="utf-8")
+    assert "./data/perf_store_basic/perf_history.json" in html_txt
+    assert "./data/perf_store/perf_history.json" in html_txt
+    assert "loadRemoteHistory" in html_txt
