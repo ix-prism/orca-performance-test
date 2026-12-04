@@ -22,7 +22,7 @@ def _pct(sorted_vals: list[float], q: float) -> float:
     return sorted_vals[min(len(sorted_vals) - 1, int(len(sorted_vals) * q))]
 
 
-# 超预算判定容差：恰按刷新周期出的帧在测量上会落在 budget 两侧（X99 60Hz 实测帧间隔
+# 超预算判定容差：恰按刷新周期出的帧在测量上会落在 budget 两侧（60Hz 实测帧间隔
 # p50 16.682ms vs 预算 16.667ms，严格比较判出 50% "超预算"，实为准点帧）。默认 5%。
 BUDGET_TOLERANCE = 0.05
 

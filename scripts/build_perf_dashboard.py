@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import statistics
 import time
@@ -14,8 +15,13 @@ import yaml
 
 FORK_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HISTORY = FORK_ROOT / "data" / "perf_store" / "perf_history.json"
-DEFAULT_CATALOG = Path(r"E:\snaporca\3mf-test-models\catalog\real_cases.json")
-FALLBACK_CATALOG = Path(r"E:\snaporca\orca性能测试\3mf-test-models\catalog\real_cases.json")
+_ENV_MODELS_ROOT = os.environ.get("ORCA_PERF_MODELS_ROOT")
+DEFAULT_CATALOG = (
+    (Path(_ENV_MODELS_ROOT) / "catalog" / "real_cases.json")
+    if _ENV_MODELS_ROOT
+    else (FORK_ROOT.parent / "3mf-test-models" / "catalog" / "real_cases.json")
+)
+FALLBACK_CATALOG = FORK_ROOT.parent.parent / "3mf-test-models" / "catalog" / "real_cases.json"
 DEFAULT_SAMPLES_YAML = FORK_ROOT / "config" / "samples.yaml"
 DEFAULT_OUT = FORK_ROOT / "data" / "reports" / "Snapmaker_Orca_AB性能看板.html"
 

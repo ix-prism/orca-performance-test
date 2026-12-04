@@ -1,12 +1,12 @@
 """轻量 ETW Present 采集：直接录 DxgKrnl Present 事件，按进程算相邻 Present 间隔。
 
 为什么需要它（PresentMon 之外的第二帧源）：
-- PresentMon 只输出"跟踪到完成"的 present。X99（RTX 2080 Ti + OpenGL 窗口化 blit）上，
+- PresentMon 只输出"跟踪到完成"的 present。在 NVIDIA 独显 + OpenGL 窗口化 blit 路径下，
   ETW 里每帧都有 Orca 的 DxgKrnl Present_Info，但 PresentMon 追不到上屏，整进程 0 行输出；
   关掉显示/GPU 追踪也只剩 dwm.exe。
 - 本采集只取 Present_Info（id 184，D3DKMTPresent 入口）时间戳，相邻差 = 应用提交间隔，
   与 PresentMon MsBetweenPresents 同义；不依赖显示路径与插装，发布包可用。
-  X99 实测：243 帧 p95 18.24ms，同轮画布 trace p95 18.21ms。
+  实测对照：243 帧 p95 18.24ms，与画布帧时间基准高度一致（18.21ms）。
 
 限制：不含上屏/合成延迟（MsBetweenPresents 也不含）；flip-model DXGI 应用不一定走 184，
 本模块面向 Orca 的 OpenGL 窗口化路径。权限要求与 PresentMon 相同（管理员或

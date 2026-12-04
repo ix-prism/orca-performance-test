@@ -47,7 +47,7 @@ def _check_interactive_session(require_foreground: bool = False) -> PrecheckItem
     try:
         import ctypes
         from orca_perf.driver.input_drive import input_desktop_name
-        # X99 实测：锁屏时前台窗口是 LockApp（"Windows 默认锁屏界面"）、截屏也成功——
+        # 实测：锁屏时前台窗口是 LockApp（"Windows 默认锁屏界面"）、截屏也成功——
         # 只看前台窗口/截屏会放行；必须看输入桌面是不是 Default。
         desk = input_desktop_name()
         if desk is None or desk.lower() != "default":

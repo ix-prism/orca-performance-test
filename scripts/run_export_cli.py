@@ -42,7 +42,7 @@ from orca_perf.core.project_norm import (  # noqa: E402,F401
 )
 from orca_perf.core import project_norm as pn  # noqa: E402
 
-_FALLBACK_EXE = r"E:\snaporca\orca性能测试\portable_bd7057c\Snapmaker_Orca\snapmaker-orca.exe"
+_FALLBACK_EXE = str(PROJECT_ROOT.parent / "Snapmaker_Orca" / "snapmaker-orca.exe")
 
 
 def _resolve_default_exe() -> str:

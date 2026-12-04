@@ -39,7 +39,7 @@ from orca_perf.monitor.sampler import ProcessSampler, summarize_samples
 from orca_perf.parser import gcode_check, logparse
 from orca_perf.stats.metrics import summarize
 
-_FALLBACK_EXE = Path(r"e:\snaporca\orca性能测试\portable_bd7057c\Snapmaker_Orca\snapmaker-orca.exe")
+_FALLBACK_EXE = PROJECT_ROOT.parent / "Snapmaker_Orca" / "snapmaker-orca.exe"
 
 
 def _resolve_default_exe() -> Path:

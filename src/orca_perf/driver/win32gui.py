@@ -1,6 +1,6 @@
 """纯 Win32 GUI 驱动（S2 打开工程 / S3 切片单盘 / S4 导出 G-code）—— 引擎与批量脚本共用。
 
-来源：scripts/run_gui_baseline_100.py 在真机（含隔离桌面、X99 150% 缩放）上验证过的实现，
+来源：scripts/run_gui_baseline_100.py 在真机（含隔离桌面、高 DPI 150%–175% 缩放）上验证过的实现，
 合并进引擎后两套驱动只保留这一份：
 - 动作全部走窗口消息（PostMessage / SendMessage 到控件 HWND），不依赖前台焦点与屏幕坐标；
 - 计时终点全部是控件状态（窗口标题 / 进度窗是否存在 / 按钮 IsWindowEnabled 翻转），零 OCR；
@@ -205,7 +205,7 @@ def _send_timeout(hwnd: int, msg: int, wp: int, lp: int, timeout_ms: int = 3000)
 def press_dialog_button(dlg, btn, settle_s: float = 2.0) -> tuple[float, str]:
     """点系统文件对话框（#32770）里的按钮（打开 / 保存），返回 (点击时刻, 方式)。
 
-    实测 2026-12-02 X99（v2.4.2，150%）：PostMessage 投递的按下/抬起对「打开」按钮不生效，对话框不关；
+    实测（v2.4.2，150% DPI）：PostMessage 投递的按下/抬起对「打开」按钮可能不生效，对话框不关；
     SendMessage 同步投递立即生效。先 SendMessage 鼠标消息；settle_s 内对话框仍在且未被提示框
     挡住（对话框仍可用）时补一次 BM_CLICK，计时起点改为这次真正生效的点击。"""
     cx, cy = _center(btn)

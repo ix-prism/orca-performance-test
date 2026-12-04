@@ -1,6 +1,6 @@
 """项目类 3MF 的打印机归一（U1 标准化副本）与切片前预置策略 —— 引擎与批量脚本共用。
 
-来源：scripts/run_export_cli.py（真机验证）。不在 GUI 里切下拉（X99 150% 缩放下工艺下拉弹层出不来），
+来源：scripts/run_export_cli.py（真机验证）。不在 GUI 里切下拉（高 DPI 150% 缩放下工艺下拉弹层易失效），
 而是：
 - 原生 Snapmaker 工程：原样打开，切片用工程自带的打印机 / 工艺 / 耗材（文件 sha256 固定即口径固定）；
 - 第三方机型工程（Bambu 等）：生成临时副本，只把 Metadata/project_settings.config 换成从被测包

@@ -496,7 +496,7 @@ def prepare_for_slice(pid: int, src: Path, work_dir: Path, exe_path: str, timeou
     """S3/S4 预置（计时窗口外）：按工程机型选输入（原生 Snapmaker 原样；第三方 U1 标准化副本），
     打开 / 导入后核对实际打印机必须是 Snapmaker U1。返回 prep（写进 metrics.effective_prep）。
 
-    取代旧 ensure_printer 的下拉切换：X99 150% 缩放下工艺下拉弹层出不来；原生工程的工艺本就
+    取代旧 ensure_printer 的下拉切换：高 DPI 150% 缩放下工艺下拉弹层易失效；原生工程的工艺本就
     固定在工程文件里（sha256 锁定），不再强行改成 0.20mm Standard。"""
     from orca_perf.core.project_norm import prepare_input
 
@@ -590,7 +590,7 @@ def _filename_edit(dlg, min_top: int | None = None):
     """通用文件对话框的文件名输入框：可见的 Edit（排除搜索框等其他类），优先控件 ID 1148
     （文件名组合框 cmb13），其次父控件为 ComboBox，再取最宽。
 
-    不用固定像素阈值：X99（对话框仅 1128px 宽）上文件名框只有 449px，旧规则 >500px 找不到；
+    不用固定像素阈值：在较窄屏幕/对话框（约 1128px 宽）上文件名框只有 449px，旧规则 >500px 找不到；
     同一对话框里还有不可见的 Edit（403px），必须按可见性排除。
     min_top：只取该纵坐标以下的控件（另存对话框把文件名框放在下半部）。
     """
@@ -607,7 +607,7 @@ def _filename_edit(dlg, min_top: int | None = None):
             except Exception:
                 in_combo = False
             try:
-                std_id = c.control_id() == 1148      # 通用对话框文件名组合框 cmb13（本机/X99 实测均为 1148）
+                std_id = c.control_id() == 1148      # 通用对话框文件名组合框 cmb13（Windows 实测固定为 1148）
             except Exception:
                 std_id = False
             cands.append((std_id, in_combo, r.right - r.left, c))

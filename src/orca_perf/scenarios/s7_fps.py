@@ -149,7 +149,7 @@ def _choose_frames(metrics: dict, source: str) -> tuple[str | None, str]:
     if source in ("auto", "presentmon") and pm >= MIN_FRAMES:
         return "presentmon", ""
     if source == "presentmon":
-        return None, (f"PresentMon 窗口内仅 {pm} 帧：未归因到被测进程（X99 类显示路径：present 追不到上屏被丢弃）。"
+        return None, (f"PresentMon 窗口内仅 {pm} 帧：未归因到被测进程（NVIDIA OpenGL 窗口化等显示路径下 present 可能被丢弃）。"
                       "改用 --frame-source etw 或 auto")
     if ew >= MIN_FRAMES:
         why = ("未安装 PresentMon" if "presentmon" not in metrics

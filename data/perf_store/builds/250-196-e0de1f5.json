@@ -10,8 +10,8 @@
   ],
   "notes": "v2.5.0 G-code 优化前基线（99 样本成对 ABAB，排除崩溃样本 GC039）",
   "env": {
-    "device_id": "LAPTOP-JV2NVUFH",
-    "hostname": "LAPTOP-JV2NVUFH",
+    "device_id": "win11-bench-01",
+    "hostname": "win11-bench-01",
     "os": "Windows-11-10.0.26200-SP0",
     "cpu": "AMD Ryzen 7 H 260 w/ Radeon 780M Graphics",
     "ram_gb": 31.3,
@@ -24,7 +24,7 @@
     "version": "2.5.0-250-196",
     "channel": "ci-artifact",
     "install_method": "portable",
-    "exe": "E:\\snaporca\\orca性能测试\\基线优化对比12-2\\250-196-e0de1f5\\Snapmaker_Orca\\snapmaker-orca.exe",
+    "exe": "250-196-e0de1f5/Snapmaker_Orca/snapmaker-orca.exe",
     "exe_mtime": "2026-12-01 19:12:22",
     "exe_sha256_16": "e78372aaa2cacfc5",
     "dll_sha256_16": "c4fb66d88b643c2d"
@@ -3536,7 +3536,7 @@
     {
       "at": "2026-12-03 10:49:02",
       "action": "import",
-      "source": "E:\\snaporca\\orca性能测试\\orca-performance-test-fork\\data\\reports\\gui_100_ab_250_196_vs_197\\gui_100_250-196-e0de1f5.json",
+      "source": "data/reports/gui_100_ab_250_196_vs_197/gui_100_250-196-e0de1f5.json",
       "slots_updated": [
         "S1.hot",
         "S2.project_hot",

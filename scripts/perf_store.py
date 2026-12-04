@@ -216,7 +216,7 @@ SEED_BUILDS: list[dict[str, Any]] = [
         "build_id": "portable_bd7057c",
         "display_name": "portable_bd7057c",
         "from": REPORTS_ROOT / "gui_baseline_100_bd7057c" / "gui_baseline_100_bd7057c.json",
-        "dll": Path(r"E:\snaporca\orca性能测试\portable_bd7057c\Snapmaker_Orca\Snapmaker_Orca.dll"),
+        "dll": None,
         "order_ts": "2026-11-30T11:08:00",
         "tags": ["baseline_ref"],
         "notes": "v2.4.2 portable 100 样本基线（含崩坏样本 GC039；无 G-code 生成日志拆解与预设核对）",
@@ -228,7 +228,7 @@ SEED_BUILDS: list[dict[str, Any]] = [
         "build_id": "250-196-e0de1f5",
         "display_name": "250-196-e0de1f5",
         "from": REPORTS_ROOT / "gui_100_ab_250_196_vs_197" / "gui_100_250-196-e0de1f5.json",
-        "dll": Path(r"E:\snaporca\orca性能测试\基线优化对比12-2\250-196-e0de1f5\Snapmaker_Orca\Snapmaker_Orca.dll"),
+        "dll": None,
         "order_ts": "2026-12-01T19:12:22",
         "tags": ["approved", "anchor"],
         "notes": "v2.5.0 G-code 优化前基线（99 样本成对 ABAB，排除崩溃样本 GC039）",
@@ -240,7 +240,7 @@ SEED_BUILDS: list[dict[str, Any]] = [
         "build_id": "250-197-afbd2c2",
         "display_name": "250-197-afbd2c2",
         "from": REPORTS_ROOT / "gui_100_ab_250_196_vs_197" / "gui_100_250-197-afbd2c2.json",
-        "dll": Path(r"E:\snaporca\orca性能测试\基线优化对比12-2\250-197-afbd2c2\Snapmaker_Orca\Snapmaker_Orca.dll"),
+        "dll": None,
         "order_ts": "2026-12-01T20:39:00",
         "tags": ["candidate"],
         "notes": "v2.5.0 G-code 优化候选（99 样本成对 ABAB，S3 -10.5%、G-code 生成 -28.1%、Priv -6.2%）",
@@ -249,6 +249,24 @@ SEED_BUILDS: list[dict[str, Any]] = [
         "install_method": "portable",
     },
 ]
+
+
+def _sanitize_path_label(raw: str | Path | None, fallback_name: str = "") -> str:
+    """Strip local Windows drive-letter absolute prefixes before writing into portable ledger JSON."""
+    s = str(raw or "").strip().replace("\\", "/")
+    if not s:
+        return fallback_name
+    try:
+        rel = Path(raw).resolve().relative_to(FORK_ROOT.resolve())
+        return str(rel).replace("\\", "/")
+    except Exception:
+        pass
+    if len(s) >= 2 and s[1] == ":":
+        parts = [p for p in s.split("/") if p]
+        if len(parts) >= 3 and parts[-1].lower().endswith(".exe"):
+            return "/".join(parts[-3:])
+        return "/".join(parts[-2:]) if len(parts) >= 2 else parts[-1]
+    return s
 
 
 def _now_str() -> str:
@@ -678,7 +696,7 @@ def parse_source_to_build(
             "version": version or str(meta.get("version") or ""),
             "channel": channel or str(meta.get("channel") or ""),
             "install_method": install_method or str(meta.get("install_method") or ""),
-            "exe": str(meta.get("exe") or ""),
+            "exe": _sanitize_path_label(meta.get("exe"), f"{build_id}/Snapmaker_Orca/snapmaker-orca.exe"),
             "exe_mtime": str(meta.get("exe_mtime") or ""),
             "exe_sha256_16": str(meta.get("exe_sha256_16") or ""),
             "dll_sha256_16": dll_sha,
@@ -690,7 +708,7 @@ def parse_source_to_build(
             {
                 "at": now,
                 "action": "import",
-                "source": str(src_path),
+                "source": _sanitize_path_label(src_path, src_path.name),
                 "slots_updated": [],
                 "models_added": len(models),
                 "models_updated": 0,

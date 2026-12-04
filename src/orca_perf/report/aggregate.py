@@ -10,7 +10,7 @@
 分组键 = 场景 / 样本 / 缓存 / 变体（S7_FPS 的 op、S2 的 via 等）。
 主值按场景取：S7_FPS 取每轮帧时间 p95（metrics.frames.p95_ms，指标类 fps），
 其余取 duration_ms（指标类 time）。内存附带 Private Bytes（指标类 memory）：优先操作完成后的
-常驻值 private_after_mb（X99 实测 3 轮 1625–1632MB），没有时退回 1Hz 采样峰值（同批 1619–1770MB，噪声大）。
+常驻值 private_after_mb（实测 3 轮 1625–1632MB），没有时退回 1Hz 采样峰值（同批 1619–1770MB，噪声大）。
 """
 from __future__ import annotations
 

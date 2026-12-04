@@ -70,7 +70,7 @@ scenarios:
       fps:            {desc: M3 匀速旋转，Intel PresentMon（应用提交帧率口径）}
       long_stability: {desc: 连续 30 次满盘切片循环起步；每轮验证确实重算；同完成/静置时点采内存}
       big_gcode_view: {desc: M9 查看器加载与滚动}
-      low_spec_ref:   {desc: LAPTOP-52LF7VPH 一次性采集；与主力机 75% 内存档用同一 M7 工程对照}
+      low_spec_ref:   {desc: 16GB 低配真机一次性采集；与标准测试机 75% 内存档用同一 M7 工程对照}
 
 
   # S7 子场景（独立注册，含四要素）

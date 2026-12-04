@@ -1,6 +1,6 @@
 # 样本登记 M1–M9 —— 对应方案 4.1 样本设计矩阵
 # 模型正本在独立仓库 ix-prism/3mf-test-models（私有，执行机直接 git clone，不走远程中转）。
-# models_root：该仓库在本机的位置（相对本项目根目录或绝对路径）；环境变量 ORCA_PERF_MODELS_ROOT 优先。
+# models_root：该仓库在当前执行机的位置（相对本项目根目录或绝对路径）；环境变量 ORCA_PERF_MODELS_ROOT 优先。
 # repo_path 相对 models_root；sha256 与模型仓库 manifest.json 一致，每轮校验防漂移。
 # 真实工程（real/）来自 100 个真实用例全集（目录见模型仓库 catalog/real_cases.json），按矩阵挑代表；
 # 真实集中没有的类别（M5 复杂几何、M8 STEP）用程序化生成样本（generated/，生成器在本仓库 scripts/）。

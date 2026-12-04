@@ -1,5 +1,5 @@
 # 飞书多维表格同步配置（方案 6.1 / 7.3）——只存资源标识，不存任何密钥。
-# 认证复用本机 lark-cli 会话（lark-cli auth login）；未登录时同步报错但本地数据完整。
+# 认证复用当前执行机 lark-cli 会话（lark-cli auth login）；未登录时同步报错但本地数据完整。
 # 多维表格：https://snapmaker.feishu.cn/base/H6Abb1nj7aYp3ssoZjDcWd0Lndf
 base_token: "H6Abb1nj7aYp3ssoZjDcWd0Lndf"
 records_table: "tblzm7TS97a8Rv1D"     # 运行记录（按 run_id 幂等 upsert）

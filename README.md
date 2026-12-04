@@ -92,13 +92,13 @@ run.bat suite --scenario S2 --samples M1,M2,M3,M5,M7 --repeat 5
 **C. 建基线 v1（批次一）/ 每版本回归**
 ```bash
 # 1) 发布包上按 n=10 采样（--order interleaved 默认：每轮内样本随机、轮间交错）
-run.bat suite --exe <release>/snapmaker-orca.exe --scenario S2 --samples M1,M2,M7 --repeat 10 --device pt_work_pc
+run.bat suite --exe <release>/snapmaker-orca.exe --scenario S2 --samples M1,M2,M7 --repeat 10 --device <device_id>
 # 2) 生成候选文件并逐组校验（BAD 组写明原因）
-run.bat baseline create --tier v1 --run-ids <suite JSON 里的 run_ids> --device pt_work_pc
+run.bat baseline create --tier v1 --run-ids <suite JSON 里的 run_ids> --device <device_id>
 # 3) 评审通过后人工晋级（v1 冻结；以后每个批准版本晋级为 approved）
 run.bat baseline promote --file data/baselines/candidates/<文件>.json --tier v1 --reviewer <评审人>
 # 4) 新版本 n=5 初筛 → 三层对比
-run.bat suite --exe <新版>/snapmaker-orca.exe --scenario S2 --samples M1,M2,M7 --repeat 5 --device pt_work_pc
+run.bat suite --exe <新版>/snapmaker-orca.exe --scenario S2 --samples M1,M2,M7 --repeat 5 --device <device_id>
 run.bat compare --run-ids <本批 run_ids>                         # PASS/OBSERVE/RETEST/REGRESSION/ENV_CHANGED
 # 5) 黄线 / RETEST → 同机交替复测
 run.bat retest --baseline-exe <批准版> --candidate-exe <新版> --scenario S2 --samples M2 -n 5
@@ -116,12 +116,12 @@ python scripts/run_trial.py        # → data/reports/试采报告_*.md
 | 能力 | 状态 | 说明 |
 |---|---|---|
 | S1 启动 | ✅ 真机验证 | 日志锚点计时（`T_show` / `T_ready`）；`startup_dialogs` 非空＝上轮非优雅退出，数据需审视 |
-| S2 加载 | ✅ 本机 + X99（v2.4.2） | 工程 3MF「打开项目」/ STL·STEP 导入（顶栏原生 `#32768 + MN_GETHMENU + WM_COMMAND`，隔离桌面可用）；M8 STEP 参数框经 `wxID_OK=5100` 自动确认；纯 Win32 控件状态机终点（零 OCR） |
-| S3 切片 | ✅ 本机 + X99 | 点「切片单盘 / 切片所有盘（`--param slice_all=1`）」→ 主按钮可用且切片按钮禁用（HWND 50ms 轮询）；支持 M4 百万面细分弹窗检查（`--param subdivision_check=1`）及 `project_norm.build_sweep_variants` 参数扫描/树状支撑 3MF 工厂 |
-| S4 导出 | ✅ 本机 + X99 | 支持 `--format gcode\|3mf_normal\|3mf_compact\|stl` 四格式导出与完整性校验（纯 `*.gcode` 含刀路与实际预设核对 + `post_process` 为空），统一记录 `export_mb_s` 写盘吞吐 |
+| S2 加载 | ✅ 已验证（Windows 10/11） | 工程 3MF「打开项目」/ STL·STEP 导入（顶栏原生 `#32768 + MN_GETHMENU + WM_COMMAND`，隔离桌面可用）；M8 STEP 参数框经 `wxID_OK=5100` 自动确认；纯 Win32 控件状态机终点（零 OCR） |
+| S3 切片 | ✅ 已验证（Windows 10/11） | 点「切片单盘 / 切片所有盘（`--param slice_all=1`）」→ 主按钮可用且切片按钮禁用（HWND 50ms 轮询）；支持 M4 百万面细分弹窗检查（`--param subdivision_check=1`）及 `project_norm.build_sweep_variants` 参数扫描/树状支撑 3MF 工厂 |
+| S4 导出 | ✅ 已验证（Windows 10/11） | 支持 `--format gcode\|3mf_normal\|3mf_compact\|stl` 四格式导出与完整性校验（纯 `*.gcode` 含刀路与实际预设核对 + `post_process` 为空），统一记录 `export_mb_s` 写盘吞吐 |
 | S5 资源（6 子场景） | ✅ 快验通过 | `S5_COMPUTE`/`S5_GRADIENT`/`S5_CORES` 已去 OCR 化改用 `slice_plate`；`S5_IDLE`/`S5_RENDER`/`S5_COMPUTE` 接入 `GpuEngineSampler (typeperf)`；采样含全部子进程 |
-| S6 对话框 | ✅ 本机验证 | 覆盖 `preferences`/`about`/`calib_temp`/`calib_pa` 等高频对话框；非阻塞 `PostMessage(WM_COMMAND)` 触发 + 仅可见窗口快照兼容单例隐藏窗 + `WM_CLOSE` 自动关闭（零 OCR） |
-| S7 长稳 / 帧率 | ✅ / ✅ | 长稳 `S7_LS` 已迁移至零 OCR `slice_plate`；帧率 PresentMon 2.x，PresentMon 无帧时（X99：NVIDIA OpenGL 窗口化）自动改用 ETW Present 帧源 |
+| S6 对话框 | ✅ 已验证（Windows 10/11） | 覆盖 `preferences`/`about`/`calib_temp`/`calib_pa` 等高频对话框；非阻塞 `PostMessage(WM_COMMAND)` 触发 + 仅可见窗口快照兼容单例隐藏窗 + `WM_CLOSE` 自动关闭（零 OCR） |
+| S7 长稳 / 帧率 | ✅ / ✅ | 长稳 `S7_LS` 已迁移至零 OCR `slice_plate`；帧率 PresentMon 2.x，PresentMon 无帧时（如 NVIDIA OpenGL 窗口化环境）自动改用 ETW Present 帧源 |
 | 判定链路与看板 | ✅ | 黄线观察区红线、小样本 P90 复测、资源佐证终判；`scripts/perf_store.py` 30 槽位增量账本 + `scripts/build_perf_dashboard.py` 离线 HTML 看板 |
 
 ---
@@ -133,7 +133,7 @@ python scripts/run_trial.py        # → data/reports/试采报告_*.md
 - **四要素**：每个计时场景在 `config/scenarios.yaml` 声明起点/终点/成功证据/超时；
   终点必须脚本可判定，声明与实现强制一致。
 - **Win32 控件状态机**（S2–S4）：窗口消息驱动 + HWND 状态轮询（进度窗、标题、按钮可用性），
-  计时起止零 OCR；系统文件对话框按钮用 SendMessage 同步点击（PostMessage 在 X99 上不生效）。
+  计时起止零 OCR；系统文件对话框按钮用 SendMessage 同步点击（高 DPI / 远程桌面下 PostMessage 可能不生效）。
 - **OCR 信号源**（S7_LS 等仍用）：UIA 不可见的自绘控件走 OCR（WinRT，中文）；实测消失型 350ms /
   出现型 84ms（秒级场景误差 <1%，毫秒级场景禁用）；超时自动存诊断截图。S2–S4 中 OCR 只用于
   首次定位顶栏「文件」与读取未知自绘弹窗正文，不参与计时。
@@ -162,7 +162,7 @@ OCR 判定终点时精度为 ±半个轮询周期（默认 0.25s），毫秒级�
 | S5 资源 | —（无耗时指标） | — | —（指标是采样窗口内峰值/稳态及可选 `typeperf` GPU 利用率） |
 | S6 对话框 | 非阻塞 `PostMessage(WM_COMMAND)` 派发前一刻 | 目标对话框可见且 `IsWindowEnabled == True`（10ms 轮询，零 OCR） | 顶栏弹出菜单定位与 `wID` 读取、`WM_CLOSE` 关闭清理 |
 | S7_LS 长稳 | 每轮：参数微调后点「切片单盘」 | 每轮主按钮可用且「切片单盘」禁用（HWND 50ms 轮询，零 OCR） | 回准备页、微调动作、静置采样 |
-| S7_FPS 帧率 | 第一个注入事件（QPC） | 最后一个注入事件（QPC） | 启动与模型加载；帧数据只取注入窗口内。帧源 `--frame-source auto`：PresentMon 有帧用它，缺失或未归因到被测进程（如 X99）时用 ETW DxgKrnl Present 间隔（同义于 MsBetweenPresents），所用帧源写进 `metrics.frames.frame_source`，基线只同源比较 |
+| S7_FPS 帧率 | 第一个注入事件（QPC） | 最后一个注入事件（QPC） | 启动与模型加载；帧数据只取注入窗口内。帧源 `--frame-source auto`：PresentMon 有帧用它，缺失或未归因到被测进程时自动改用 ETW DxgKrnl Present 间隔（同义于 MsBetweenPresents），所用帧源写进 `metrics.frames.frame_source`，基线只同源比较 |
 
 **S4 导出细则（最容易误解的部分）**
 
@@ -234,7 +234,7 @@ data/         runs/（原始数据）· baselines/ · reports/ · cache/ · l1/
 | RAMMap | 已装（`winget install --id Microsoft.Sysinternals.RAMMap`），`settings.yaml cold.rammap_exe` 已配置 |
 | PresentMon | 已装 Console 版（`winget install --id Intel.PresentMon.Console`），已配置路径；采样需管理员或 Performance Log Users 组 |
 | 环境整改 | 批次一基线前提：≥8GB 可用、虚拟显示器处置、Defender 白名单、高性能电源 |
-| 资产遗留 | 模型已迁到模型仓库（见上）；统一 preset JSON 不在 git 中、执行机缺失，需 `scripts/export_preset.py` 生成；M6 主测盘号、M9 待补；DESKTOP-HRD69UA / LAPTOP-52LF7VPH 指纹待真机采集 |
+| 资产管理 | 模型统一由外部模型仓库提供；统一 preset JSON 由 `scripts/export_preset.py` 随版本冻结；新执行机接入时按 `config/devices.yaml` 登记设备指纹 |
 
 ## 扩展（mac / linux / 更多场景）
 

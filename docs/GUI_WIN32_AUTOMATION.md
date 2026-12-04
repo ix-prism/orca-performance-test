@@ -25,7 +25,7 @@
 
 ### 2.1 `BBLTopbar` 原生菜单驱动（解决 `_MENU_BROKEN` 根因）
 
-此前 `win32gui._open_dialog_via_menu` 在本机（175%）与 X99（150%）屡次失败，根因已在 `OrcaSlicer/src/slic3r/GUI/BBLTopbar.cpp:618-625` 确认：
+此前 `win32gui._open_dialog_via_menu` 在高 DPI 缩放（150%–175%）环境下屡次失败，根因已在 `OrcaSlicer/src/slic3r/GUI/BBLTopbar.cpp:618-625` 确认：
 
 ```cpp
 void BBLTopbar::OnMouseLeftDown(wxMouseEvent& event) {
@@ -67,7 +67,7 @@ void BBLTopbar::OnMouseLeftDown(wxMouseEvent& event) {
 
 ## 3. 各场景入口与 CLI 用法
 
-> 运行以下 CLI 时确保工作目录在 `E:\snaporca\orca性能测试\orca-performance-test-fork`，且环境已就绪（或用 `--exe <path>` 指定被测包）。
+> 运行以下 CLI 时确保工作目录位于仓库根目录，且环境已就绪（通过 `--exe <path>` 或 `ORCA_EXE_PATH` 指定被测包）。
 
 1. **S2 M8 STEP 加载**（自动经 `click_wx_dialog_button(5100)` 确认 `StepMeshDialog`）：
    ```powershell
@@ -159,8 +159,8 @@ void BBLTopbar::OnMouseLeftDown(wxMouseEvent& event) {
 ## 6. 离线单测与校验
 
 ```powershell
-$env:PYTHONPATH = 'E:\snaporca\orca性能测试\orca-performance-test-fork\src'
-& 'E:\snaporca\orca性能测试\orca-performance-test\.venv\Scripts\pytest.exe' 'E:\snaporca\orca性能测试\orca-performance-test-fork\tests' -q
+$env:PYTHONPATH = 'src'
+pytest tests -q
 python scripts/perf_store.py validate
 ```
 

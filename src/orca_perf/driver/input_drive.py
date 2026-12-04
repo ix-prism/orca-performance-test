@@ -198,7 +198,7 @@ def _session_id() -> int | None:
 def wait_unlocked(max_wait_s: float, poll_s: float = 15.0, log=print) -> bool:
     """等输入桌面回到 Default（解锁）。返回是否已解锁；超时返回 False。
 
-    批量采样中途锁屏（X99 实测：GameViewer 断开 / 手动锁屏）时，与其让剩余轮次全部判
+    批量采样中途锁屏（如远程工具断开 / 手动锁屏）时，与其让剩余轮次全部判
     "自检未通过"，不如暂停等待解锁，超时再整批中止。"""
     import time as _t
     if _session_id() == 0:
@@ -240,7 +240,7 @@ def _window_owner(x: int, y: int) -> tuple[int, str, str]:
 def check_input_target(pid: int, points: list[tuple[int, int]]) -> str:
     """注入前置检查：桌面未锁定、每个落点下的窗口都属于被测进程。返回空串 = 通过，否则为失败原因。
 
-    实测坑（X99）：锁屏时 Ctrl+I 对话框永不出现；计划任务的 cmd 控制台弹在屏幕中央挡住画布，
+    实测坑：锁屏时 Ctrl+I 对话框永不出现；计划任务的 cmd 控制台弹在屏幕中央挡住画布，
     拖动全落在控制台上、Orca 不出帧——两者都会产出"看似成功"的空数据，必须在注入前拦下。"""
     desk = input_desktop_name()
     if desk is None or desk.lower() != "default":

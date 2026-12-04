@@ -46,7 +46,18 @@ python scripts/perf_store.py --store-dir data/perf_store_basic validate
 python scripts/build_perf_dashboard.py --export-web web
 ```
 
-## 4. 本地试跑与 Nginx 参考配置
+## 4. GitHub Pages 在线演示与本地/Nginx 部署
+
+### 4.1 GitHub Pages（已配置自动部署）
+仓库已内置 [.github/workflows/pages.yml](../.github/workflows/pages.yml) 与 `web/.nojekyll`，每次推送 `web/**` 到 `main` 自动发布：
+
+1. 打开仓库设置：`https://github.com/ix-prism/orca-performance-test/settings/pages`
+2. **Build and deployment → Source** 选择 **`GitHub Actions`** 并保存；
+3. 等待 Actions 中的 **Deploy Performance Dashboard to GitHub Pages** 跑完（约 20 秒），即可访问在线演示：
+   - 默认首页（基本模型 13 样本）：`https://ix-prism.github.io/orca-performance-test/`
+   - 全量 100 模型直达：`https://ix-prism.github.io/orca-performance-test/?data=./data/perf_store/perf_history.json`
+
+### 4.2 本地试跑与 Nginx 参考配置
 
 本地 1 秒启动静态预览：
 

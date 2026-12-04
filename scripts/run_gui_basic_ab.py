@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """13-model Basic Matrix real GUI paired A/B benchmark: 250-196-e0de1f5 vs 250-197-afbd2c2.
 
-Uses E:\\snaporca\\3mf-test-models (read-only) for the canonical basic matrix (NOT the 100+ full set):
+Uses the 3mf-test-models repository (via --models-root or ORCA_PERF_MODELS_ROOT, read-only) for the canonical basic matrix (NOT the 100+ full set):
   - 4 primitives: P_cube, P_cylinder, P_torus, P_sphere (STL via File -> 导入)
   - 1 STEP assembly: M8 (STEP via File -> 导入 + StepMeshDialog auto-confirm & timing)
   - 8 representative real 3MF projects: M1, M2, M5, M6, M7, MB_P1S, M3, M4 (via File -> 打开项目)
@@ -59,11 +59,11 @@ g.u32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
 g.u32.ShowWindow.restype = wt.BOOL
 SW_MAXIMIZE = 3
 
-PRIMARY_MODELS_ROOT = Path(r"E:\snaporca\3mf-test-models")
-FALLBACK_MODELS_ROOT = Path(r"E:\snaporca\orca性能测试\3mf-test-models")
+PRIMARY_MODELS_ROOT = Path(os.environ.get("ORCA_PERF_MODELS_ROOT") or (FORK_ROOT.parent / "3mf-test-models"))
+FALLBACK_MODELS_ROOT = FORK_ROOT.parent.parent / "3mf-test-models"
 
-EXE_A = Path(r"E:\snaporca\orca性能测试\基线优化对比12-2\250-196-e0de1f5\Snapmaker_Orca\snapmaker-orca.exe")
-EXE_B = Path(r"E:\snaporca\orca性能测试\基线优化对比12-2\250-197-afbd2c2\Snapmaker_Orca\snapmaker-orca.exe")
+EXE_A = Path(os.environ.get("ORCA_EXE_A") or "builds/250-196-e0de1f5/Snapmaker_Orca/snapmaker-orca.exe")
+EXE_B = Path(os.environ.get("ORCA_EXE_B") or "builds/250-197-afbd2c2/Snapmaker_Orca/snapmaker-orca.exe")
 DLL_A = EXE_A.parent / "Snapmaker_Orca.dll"
 DLL_B = EXE_B.parent / "Snapmaker_Orca.dll"
 
