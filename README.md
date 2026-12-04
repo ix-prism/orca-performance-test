@@ -75,6 +75,42 @@ M1–M7 / MB 是真实 3MF 工程（从 100 个真实用例全集中按样本矩
 
 ---
 
+## 性能看板与静态展示目录结构（`web/`）
+
+仓库自带可直接部署到任意纯静态服务器（Nginx / Caddy / IIS / GitHub Pages，无需后端与数据库）的示例目录 [`web/`](web/)，完整部署说明与 Nginx 配置见 [web/README.md](web/README.md)。
+
+- **在线演示（GitHub Pages）**：https://ix-prism.github.io/orca-performance-test/
+- **全量 100 模型直达**：https://ix-prism.github.io/orca-performance-test/?data=./data/perf_store/perf_history.json
+
+```text
+web/
+├── index.html                           # 固定展示页（HTTP 下自动 fetch 外置 JSON，本地双击自动回退内联数据）
+├── .nojekyll                            # 禁用 GitHub Pages Jekyll 解析
+├── README.md                            # 部署说明、Nginx 配置示例与更新流程
+└── data/
+    ├── perf_store_basic/                # 基本模型矩阵（13 样本，首页默认数据源）
+    │   ├── schema.json                  # Schema v2.0 固定 30 槽位与 36 字段单模型模板
+    │   ├── perf_history.json            # 汇总历史（页面直接 fetch）
+    │   └── builds/                      # 单版本明细 JSON
+    │       ├── 250-196-e0de1f5.json
+    │       └── 250-197-afbd2c2.json
+    └── perf_store/                      # 100 模型全量数据（右上角下拉框一键切换）
+        ├── schema.json
+        ├── perf_history.json
+        └── builds/
+            ├── portable_bd7057c.json
+            ├── 250-196-e0de1f5.json
+            └── 250-197-afbd2c2.json
+```
+
+**日常更新方式（不动 `index.html`，仅更新 JSON）**：
+```bash
+python scripts/perf_store.py --store-dir data/perf_store_basic add-build --build-id <new_id> --from <run.json>
+python scripts/build_perf_dashboard.py --export-web web   # 同步到 web/，或直接覆盖服务器上的 web/data/ JSON
+```
+
+---
+
 ## 常用工作流
 
 **A. 单次验证一个场景**
