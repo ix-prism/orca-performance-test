@@ -4,18 +4,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import statistics
 import time
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 FORK_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_HISTORY = FORK_ROOT / "data" / "perf_store" / "perf_history.json"
-DEFAULT_CATALOG = Path(r"E:\snaporca\orca性能测试\3mf-test-models\catalog\real_cases.json")
+DEFAULT_CATALOG = Path(r"E:\snaporca\3mf-test-models\catalog\real_cases.json")
+FALLBACK_CATALOG = Path(r"E:\snaporca\orca性能测试\3mf-test-models\catalog\real_cases.json")
+DEFAULT_SAMPLES_YAML = FORK_ROOT / "config" / "samples.yaml"
 DEFAULT_OUT = FORK_ROOT / "data" / "reports" / "Snapmaker_Orca_AB性能看板.html"
 
 KEEP_ROW_KEYS: tuple[str, ...] = (
-    "id", "file", "printer", "plates", "model_mb", "ok", "fail_stage", "config_mode",
-    "preset_check", "s2_load_s", "s3_slice_s", "gcode_gen_s", "s4_export_s",
+    "id", "file", "repo_path", "format", "printer", "plates", "objects", "triangles", "model_mb",
+    "ok", "fail_stage", "config_mode", "preset_check",
+    "s2_load_s", "step_param_dialog", "step_dialog_ms",
+    "s3_slice_s", "gcode_gen_s", "s4_export_s",
     "total_s2_s4_s", "idle_private_mb", "post_load_private_mb", "s2_private_peak_mb",
     "s3_private_peak_mb", "s4_private_peak_mb", "private_peak_mb", "ws_peak_mb",
     "cpu_peak_pct", "gcode_mb", "motion_segments", "export_mb_s",
@@ -26,6 +33,7 @@ KEEP_ROW_KEYS: tuple[str, ...] = (
 def _compact_build(b: dict[str, Any]) -> dict[str, Any]:
     return {
         "schema_version": b.get("schema_version", "2.0"),
+        "dataset": b.get("dataset") or "",
         "build_id": b["build_id"],
         "display_name": b.get("display_name") or b["build_id"],
         "order_ts": b.get("order_ts") or "",
@@ -48,7 +56,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Snapmaker Orca 性能看板</title>
+<title>__PAGE_TITLE__</title>
 <style>
   * { box-sizing: border-box; }
   html, body {
@@ -261,7 +269,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <nav class="topbar">
   <div class="topbar-inner">
     <div class="brand-row">
-      <span class="brand">Orca 性能看板</span>
+      <span class="brand">__BRAND_TITLE__</span>
       <div class="seg-tabs" id="main-tabs">
         <button class="seg-tab active" data-view="ab">版本 A/B 对比</button>
         <button class="seg-tab" data-view="evo">历史趋势</button>
@@ -295,12 +303,21 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 
     <section class="kpi-strip" id="kpi-strip"></section>
 
-    <h2>各阶段对比（S1 → S5）</h2>
+    <h2 id="stage-heading">各阶段对比（S1 → S5）</h2>
     <div class="table-wrap">
       <table>
         <thead><tr><th>阶段</th><th id="th-a">版本 A</th><th id="th-b">版本 B</th><th>变化</th><th>结论</th></tr></thead>
         <tbody id="stage-tbody"></tbody>
       </table>
+    </div>
+    <div id="s6-detail-wrap" style="display:none;margin-top:16px;">
+      <h2 style="margin-top:20px;">S6 高频对话框首帧响应明细 (ms)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>对话框</th><th id="s6-th-a">版本 A</th><th id="s6-th-b">版本 B</th><th>变化</th><th>结论</th></tr></thead>
+          <tbody id="s6-tbody"></tbody>
+        </table>
+      </div>
     </div>
 
     <h2>图表对比</h2>
@@ -324,7 +341,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
         <button class="tab active" data-v="gain">Top 10 加速</button>
         <button class="tab" data-v="slow">Top 10 最耗时</button>
         <button class="tab" data-v="reg">变慢模型</button>
-        <button class="tab" data-v="typ7">7 典型样本</button>
+        <button class="tab" data-v="typ7" id="btn-typ7">7 典型样本</button>
         <button class="tab" data-v="all">全部</button>
       </div>
     </div>
@@ -444,6 +461,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
       <summary>测试环境信息与数据更新命令</summary>
       <p class="note" id="meta-note"></p>
       <pre class="cmd">python scripts/perf_store.py add-build --build-id 250-198-xxxxxxx --from data/reports/new_run.json --rebuild-dashboard
+python scripts/perf_store.py ingest-run --build-id 250-197-afbd2c2 --run-dir data/runs/&lt;run_id&gt; --rebuild-dashboard
 python scripts/perf_store.py merge-slot --build-id 250-197-afbd2c2 --slot S5.idle_10min --json-file s5_idle.json --rebuild-dashboard
 python scripts/perf_store.py validate</pre>
     </details>
@@ -468,6 +486,15 @@ function sortOrder() {
 }
 
 const TYPICAL7 = new Set(['GC042','GC078','GC051','GC002','GC071','GC067','GC004']);
+const BASIC_CORE = new Set(['M1','M2','M3','M4','M5','M6','M7','M8','MB','MB_P1S']);
+const S6_LABELS = {
+  preferences: '偏好设置 (Preferences)',
+  about: '关于 (About)',
+  calib_temp: '温度塔校准 (Temp)',
+  calib_pa: '压力提前校准 (PA)',
+  calib_retraction: '回抽校准 (Retraction)',
+  calib_max_flow: '最大流速校准 (Max Flow)',
+};
 const TIME_RED_PCT = Number((INIT.thresholds && INIT.thresholds.time_red_pct) || 8.0);
 const MEM_RED_PCT = Number((INIT.thresholds && INIT.thresholds.mem_red_pct) || 5.0);
 const MIN_ABS_S = Number((INIT.thresholds && INIT.thresholds.min_abs_s) || 0.5);
@@ -507,6 +534,11 @@ function initFromPayload() {
   idA = (dc[0] && BUILDS[dc[0]]) ? dc[0] : (ORDER[Math.max(0, ORDER.length - 2)] || ORDER[0] || '');
   idB = (dc[1] && BUILDS[dc[1]]) ? dc[1] : (ORDER[ORDER.length - 1] || '');
   if (!BUILDS[anchorId]) anchorId = ORDER[0] || '';
+  const sampleCount = Math.max(...ORDER.map(id => (BUILDS[id].models || []).length), 0);
+  if (sampleCount > 0 && sampleCount <= 20) {
+    curView = 'all';
+    document.querySelectorAll('#view-tabs .tab').forEach(x => x.classList.toggle('active', x.dataset.v === 'all'));
+  }
 }
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -526,20 +558,34 @@ function sum(arr) { return arr.reduce((a, b) => a + b, 0); }
 function printerGrp(p) { const s = String(p || '').toLowerCase(); return s.includes('snapmaker') ? 'Snapmaker U1' : s.includes('bambu') ? 'Bambu Lab' : '其他'; }
 function sizeBkt(mb) { return mb < 5 ? '<5MB' : mb < 20 ? '5-20MB' : mb < 50 ? '20-50MB' : '>=50MB'; }
 function cleanName(id, f) {
+  const c = INIT.catalog[id] || {};
+  if (c.name) {
+    return c.case_id ? `${id} · ${c.name} (${c.case_id})` : `${id} · ${c.name}`;
+  }
   const stem = String(f || '').replace(/\\.[^.]+$/, '').replace(/[+_]+/g, ' ').trim();
   return `${id} · ${stem.length > 32 ? stem.slice(0, 31) + '…' : stem}`;
 }
 function sceneSub(id, ref) {
   const c = INIT.catalog[id] || {};
   const mb = Number(c.size_mb || ref.model_mb || 0);
-  const tris = Number(c.triangles || 0), objs = Number(c.objects || 1), plates = Number(c.plates || ref.plates || 1);
+  const tris = Number(ref.triangles || c.triangles || 0), objs = Number(ref.objects || c.objects || 1), plates = Number(ref.plates || c.plates || 1);
   const pr = String(c.printer || ref.printer || '');
-  const ps = [mb < 5 ? '小文件' : mb < 20 ? '中小模型' : mb < 50 ? '中大模型' : '超大模型'];
+  const fmt = String(ref.format || c.format || '').toUpperCase();
+  const ps = [];
+  if (fmt === 'STEP') ps.push('STEP 装配体');
+  else if (fmt === 'STL' && id.startsWith('P_')) ps.push('STL 基本体');
+  else if (fmt === 'STL') ps.push('STL 模型');
+  else ps.push(mb < 5 ? '小文件' : mb < 20 ? '中小模型' : mb < 50 ? '中大模型' : '超大模型');
   if (tris >= 10000) ps.push(`${(tris / 10000).toFixed(1)}万面`);
+  else if (tris > 0) ps.push(`${tris.toLocaleString('en-US')}面`);
   if (plates > 1) ps.push(`${plates}盘`);
   if (objs > 1) ps.push(`${objs}件`);
   if (pr && !pr.toLowerCase().includes('snapmaker')) ps.push(`${pr.replace('Bambu Lab ', 'Bambu ')}→U1`);
   return ps.join(' · ');
+}
+function fmtSecShort(v) {
+  const n = Number(v || 0);
+  return n < 10 ? n.toFixed(2) : n.toFixed(1);
 }
 function fmtV(v, dec, u) {
   const s = dec === 0 ? Math.round(v).toLocaleString('en-US') : Number(v).toFixed(dec);
@@ -721,16 +767,60 @@ function renderAB() {
     <div class="kpi-item"><div class="kpi-k">${kpi3.k}</div><div class="kpi-v">${kpi3.v}</div><div class="kpi-s ${kpi3.cls}">${kpi3.s}</div></div>
     <div class="kpi-item"><div class="kpi-k">内存峰值中位</div><div class="kpi-v">${privMedA.toFixed(0)} → <span class="${privPct <= 0 ? 'good' : 'bad'}">${privMedB.toFixed(0)}MB</span></div><div class="kpi-s ${privPct <= 0 ? 'good' : 'bad'}">${privPct.toFixed(1)}%</div></div>`;
 
-  // Clean 5-column Stage Table
+  // Clean 5-column Stage Table (S1 -> S6)
   const s4MedA = med(okPairs.map(x => x.s4_a)), s4MedB = med(okPairs.map(x => x.s4_b));
   const stageRows = [];
   if (s1ReadyBoth) stageRows.push(['S1 启动（日志）', `${s1A.t_ready_s.median.toFixed(2)}s`, `${s1B.t_ready_s.median.toFixed(2)}s`, pct(s1A.t_ready_s.median, s1B.t_ready_s.median), TIME_RED_PCT]);
   if (s1IntBoth) stageRows.push(['S1 启动（窗口可操作）', `${s1A.interactive_s.median.toFixed(2)}s`, `${s1B.interactive_s.median.toFixed(2)}s`, pct(s1A.interactive_s.median, s1B.interactive_s.median), TIME_RED_PCT]);
   stageRows.push(['S2 项目加载', `${s2MedA.toFixed(2)}s`, `${s2MedB.toFixed(2)}s`, pct(s2MedA, s2MedB), TIME_RED_PCT]);
+  const s2StepA = getSlot(bA, 'S2', 'step_m8'), s2StepB = getSlot(bB, 'S2', 'step_m8');
+  if (s2StepA.status === 'measured' && s2StepB.status === 'measured' && s2StepA.median_s != null && s2StepB.median_s != null) {
+    stageRows.push(['S2 STEP 细分加载 (M8)', `${Number(s2StepA.median_s).toFixed(2)}s`, `${Number(s2StepB.median_s).toFixed(2)}s`, pct(Number(s2StepA.median_s), Number(s2StepB.median_s)), TIME_RED_PCT]);
+  }
   stageRows.push(['S3 切片中位', `${s3MedA.toFixed(2)}s`, `${s3MedB.toFixed(2)}s`, s3MedPct, TIME_RED_PCT]);
   if (hasGen) stageRows.push(['G-code 生成合计', `${genSumA.toFixed(1)}s`, `${genSumB.toFixed(1)}s`, genPct, TIME_RED_PCT]);
-  stageRows.push(['S4 导出', `${s4MedA.toFixed(2)}s`, `${s4MedB.toFixed(2)}s`, pct(s4MedA, s4MedB), TIME_RED_PCT]);
+  stageRows.push(['S4 导出 (G-code)', `${s4MedA.toFixed(2)}s`, `${s4MedB.toFixed(2)}s`, pct(s4MedA, s4MedB), TIME_RED_PCT]);
+  [
+    ['export_3mf_normal', 'S4 3MF 常规另存'],
+    ['export_3mf_compact', 'S4 3MF 精简另存'],
+    ['export_stl', 'S4 STL 模型导出'],
+  ].forEach(([sl, lbl]) => {
+    const xA = getSlot(bA, 'S4', sl), xB = getSlot(bB, 'S4', sl);
+    if (xA.status === 'measured' && xB.status === 'measured' && xA.median_s != null && xB.median_s != null) {
+      stageRows.push([lbl, `${Number(xA.median_s).toFixed(2)}s`, `${Number(xB.median_s).toFixed(2)}s`, pct(Number(xA.median_s), Number(xB.median_s)), TIME_RED_PCT]);
+    }
+  });
   stageRows.push(['S5 内存峰值', `${Math.round(privMedA)}MB`, `${Math.round(privMedB)}MB`, privPct, MEM_RED_PCT]);
+
+  const s6A = getSlot(bA, 'S6', 'dialogs'), s6B = getSlot(bB, 'S6', 'dialogs');
+  const s6Both = Boolean(s6A.status === 'measured' && s6B.status === 'measured' && s6A.items && s6B.items);
+  const s6Wrap = document.getElementById('s6-detail-wrap');
+  if (s6Both) {
+    const s6Keys = Object.keys(s6A.items).filter(k => s6B.items[k] != null && s6A.items[k] != null);
+    if (s6Keys.length) {
+      const mA = med(s6Keys.map(k => Number(s6A.items[k])));
+      const mB = med(s6Keys.map(k => Number(s6B.items[k])));
+      stageRows.push(['S6 高频对话框中位', `${Math.round(mA)}ms`, `${Math.round(mB)}ms`, pct(mA, mB), TIME_RED_PCT]);
+      document.getElementById('stage-heading').textContent = '各阶段对比（S1 → S6）';
+      document.getElementById('s6-th-a').textContent = nA;
+      document.getElementById('s6-th-b').textContent = nB;
+      const s6Deltas = s6Keys.map(k => pct(Number(s6A.items[k]), Number(s6B.items[k])));
+      const s6Max = Math.max(15, ...s6Deltas.map(Math.abs));
+      document.getElementById('s6-tbody').innerHTML = s6Keys.map((k, idx) => {
+        const va = Number(s6A.items[k]), vb = Number(s6B.items[k]), p = s6Deltas[idx];
+        const cls = (p > TIME_RED_PCT && (vb - va) >= 50) ? 'bad' : p < -2.0 ? 'good' : 'muted';
+        const badge = (p > TIME_RED_PCT && (vb - va) >= 50) ? '偏慢' : p < -2.0 ? '变快' : '持平';
+        return `<tr><td><strong>${esc(S6_LABELS[k] || k)}</strong></td><td>${va.toFixed(1)} ms</td><td><strong>${vb.toFixed(1)} ms</strong></td><td class="${cls}">${p >= 0 ? '+' : ''}${p.toFixed(1)}%${deltaBarHtml(p, s6Max, false)}</td><td class="${cls}">${badge}</td></tr>`;
+      }).join('');
+      s6Wrap.style.display = 'block';
+    } else {
+      document.getElementById('stage-heading').textContent = '各阶段对比（S1 → S5）';
+      s6Wrap.style.display = 'none';
+    }
+  } else {
+    document.getElementById('stage-heading').textContent = '各阶段对比（S1 → S5）';
+    s6Wrap.style.display = 'none';
+  }
 
   const stageMaxAbs = Math.max(15, ...stageRows.map(r => Math.abs(r[3])));
   document.getElementById('stage-tbody').innerHTML = stageRows.map(([st, va, vb, p, th]) => {
@@ -802,11 +892,14 @@ function renderAB() {
   gridEl.innerHTML = panels.length ? panels.join('') : '<div class="chart-box"><div class="chart-empty">已隐藏所有图表，可在上方重新勾选展示</div></div>';
 
   // Hero Model Before/After list
+  const hasBasicCore = activePairs.some(x => BASIC_CORE.has(x.id));
+  const typBtn = document.getElementById('btn-typ7');
+  if (typBtn) typBtn.textContent = hasBasicCore ? '核心矩阵 (M1–M8)' : '7 典型样本';
   let hList = [...activePairs];
   if (curView === 'gain') hList = hList.sort((x,y) => (x[cfg.kb] - x[cfg.ka]) - (y[cfg.kb] - y[cfg.ka])).slice(0, 10);
   else if (curView === 'slow') hList = hList.sort((x,y) => y[cfg.ka] - x[cfg.ka]).slice(0, 10);
   else if (curView === 'reg') hList = hList.filter(x => x[cfg.kp] > 0).sort((x,y) => y[cfg.kp] - x[cfg.kp]).slice(0, 10);
-  else if (curView === 'typ7') hList = hList.filter(x => TYPICAL7.has(x.id));
+  else if (curView === 'typ7') hList = hList.filter(x => hasBasicCore ? BASIC_CORE.has(x.id) : TYPICAL7.has(x.id));
 
   const maxH = Math.max(...hList.flatMap(r => [r[cfg.ka], r[cfg.kb]]), 1);
   const listMaxAbs = Math.max(20, ...hList.map(r => Math.abs(r[cfg.kp])));
@@ -865,10 +958,10 @@ function renderAB() {
     }
     return `<tr>
       <td title="${esc(r.file)}"><strong>${esc(r.name)}</strong></td>
-      <td>${r.s2_a.toFixed(1)}→${r.s2_b.toFixed(1)}s</td>
-      <td>${r.s3_a.toFixed(1)}→<strong>${r.s3_b.toFixed(1)}s</strong></td>
+      <td>${fmtSecShort(r.s2_a)}→${fmtSecShort(r.s2_b)}s</td>
+      <td>${fmtSecShort(r.s3_a)}→<strong>${fmtSecShort(r.s3_b)}s</strong></td>
       <td class="${r.regS3 ? 'bad' : r.s3_pct < -2 ? 'good' : 'muted'}">${r.s3_pct.toFixed(1)}%${deltaBarHtml(r.s3_pct, 35, false)}</td>
-      <td>${hasGen && r.gen_a ? `${r.gen_a.toFixed(1)}→<strong>${r.gen_b.toFixed(1)}s</strong>` : '—'}</td>
+      <td>${hasGen && r.gen_a ? `${fmtSecShort(r.gen_a)}→<strong>${fmtSecShort(r.gen_b)}s</strong>` : '—'}</td>
       <td class="${r.gen_pct < -2 ? 'good' : 'muted'}">${hasGen && r.gen_a ? `${r.gen_pct.toFixed(1)}%${deltaBarHtml(r.gen_pct, 40, false)}` : '—'}</td>
       <td>${Math.round(r.priv_a)}→${Math.round(r.priv_b)}MB</td>
       <td class="${r.regMem ? 'bad' : r.priv_pct < -2 ? 'good' : 'muted'}">${r.priv_pct.toFixed(1)}%${deltaBarHtml(r.priv_pct, 20, false)}</td>
@@ -1042,7 +1135,9 @@ function renderEvolution() {
 
   const modSel = document.getElementById('evo-model-sel');
   const sharedArr = [...commonIds].sort();
-  if (!sharedArr.includes(curEvoModel) && sharedArr.length) curEvoModel = sharedArr.includes('GC002') ? 'GC002' : sharedArr[0];
+  if (!sharedArr.includes(curEvoModel) && sharedArr.length) {
+    curEvoModel = sharedArr.includes('M4') ? 'M4' : (sharedArr.includes('GC002') ? 'GC002' : sharedArr[0]);
+  }
   modSel.innerHTML = sharedArr.map(id => {
     const r = (allBuilds[allBuilds.length - 1].models || []).find(x => x.id === id) || {};
     return `<option value="${esc(id)}">${esc(id)} · ${esc(String(r.file || '').slice(0, 18))}</option>`;
@@ -1191,6 +1286,24 @@ function slotValueSummary(spec, slotObj) {
   }
   if (spec.key === 'S3.gcode_gen') return slotObj.sum_s != null ? `${slotObj.sum_s.toFixed(1)}s` : '已测';
   if (spec.key === 'S5.chain_mem') return slotObj.private_peak_med_mb != null ? `${Math.round(slotObj.private_peak_med_mb)}MB` : '已测';
+  if (spec.key === 'S2.step_m8') {
+    const s = slotObj.median_s != null ? `${Number(slotObj.median_s).toFixed(2)}s` : '已测';
+    return slotObj.step_dialog_ms != null ? `${s} (框 ${Math.round(slotObj.step_dialog_ms)}ms)` : s;
+  }
+  if (spec.key === 'S6.dialogs') {
+    const cnt = slotObj.items ? Object.keys(slotObj.items).length : 0;
+    if (slotObj.median_ms != null) return `中位 ${Math.round(Number(slotObj.median_ms))}ms${cnt ? ` (${cnt}项)` : ''}`;
+    if (slotObj.items) {
+      const vals = Object.values(slotObj.items).map(Number).filter(v => Number.isFinite(v));
+      if (vals.length) return `中位 ${Math.round(med(vals))}ms (${vals.length}项)`;
+    }
+  }
+  if (spec.group === 'S4' && spec.slot !== 'gcode' && slotObj.median_s != null) {
+    const base = `${Number(slotObj.median_s).toFixed(2)}s`;
+    if (slotObj.throughput_mb_s != null) return `${base} · ${Number(slotObj.throughput_mb_s).toFixed(2)}MB/s`;
+    if (slotObj.size_mb != null) return `${base} (${Number(slotObj.size_mb).toFixed(2)}MB)`;
+    return base;
+  }
   if (slotObj.median_s != null) return `${Number(slotObj.median_s).toFixed(2)}s`;
   if (slotObj.duration_s != null) return `${Number(slotObj.duration_s).toFixed(1)}s`;
   if (slotObj.private_steady_mb != null) return `${Math.round(slotObj.private_steady_mb)}MB`;
@@ -1472,6 +1585,9 @@ def build_dashboard(
     history_path: Path = DEFAULT_HISTORY,
     out_path: Path = DEFAULT_OUT,
     catalog_path: Path = DEFAULT_CATALOG,
+    samples_yaml_path: Path = DEFAULT_SAMPLES_YAML,
+    title: str = "Snapmaker Orca 性能看板",
+    brand: str = "Orca 性能看板",
 ) -> Path:
     history = json.loads(history_path.read_text(encoding="utf-8"))
     builds = [_compact_build(b) for b in (history.get("builds") or [])]
@@ -1479,14 +1595,33 @@ def build_dashboard(
         raise ValueError(f"No builds found in {history_path}")
 
     cat_map: dict[str, dict[str, Any]] = {}
-    if catalog_path.is_file():
-        for item in json.loads(catalog_path.read_text(encoding="utf-8")).get("cases", []):
+    actual_cat = catalog_path if catalog_path.is_file() else FALLBACK_CATALOG
+    if actual_cat.is_file():
+        for item in json.loads(actual_cat.read_text(encoding="utf-8")).get("cases", []):
             cat_map[item["id"]] = {
                 "triangles": item.get("triangles", 0),
                 "objects": item.get("objects", 1),
                 "plates": item.get("plates", 1),
                 "size_mb": item.get("size_mb", 0.0),
                 "printer": item.get("printer", ""),
+            }
+
+    if samples_yaml_path.is_file():
+        samples_cfg = (yaml.safe_load(samples_yaml_path.read_text(encoding="utf-8")) or {}).get("samples") or {}
+        for sid, smeta in samples_cfg.items():
+            cid = smeta.get("case_id") or ""
+            base = dict(cat_map.get(cid, {})) if cid else {}
+            fmt = (smeta.get("formats") or ["3MF"])[0]
+            cat_map[sid] = {
+                "name": smeta.get("name") or sid,
+                "spec": smeta.get("spec") or "",
+                "format": fmt,
+                "case_id": cid,
+                "triangles": int(smeta.get("faces") or base.get("triangles") or 0),
+                "objects": int(smeta.get("expected_objects") or base.get("objects") or (11 if sid == "M8" else 1)),
+                "plates": int(base.get("plates") or 1),
+                "size_mb": float(base.get("size_mb") or 0.0),
+                "printer": base.get("printer") or ("Snapmaker U1" if fmt != "3MF" else ""),
             }
 
     payload = {
@@ -1503,6 +1638,8 @@ def build_dashboard(
         HTML_TEMPLATE
         .replace("__PAYLOAD_JSON__", payload_json)
         .replace("__NOW_STR__", time.strftime("%Y-%m-%d %H:%M:%S"))
+        .replace("__PAGE_TITLE__", title)
+        .replace("__BRAND_TITLE__", brand)
     )
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html_doc, encoding="utf-8")
@@ -1513,9 +1650,19 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Build Snapmaker Orca Performance Dashboard HTML")
     ap.add_argument("--history", type=Path, default=DEFAULT_HISTORY)
     ap.add_argument("--catalog", type=Path, default=DEFAULT_CATALOG)
+    ap.add_argument("--samples-yaml", type=Path, default=DEFAULT_SAMPLES_YAML)
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("--title", default="Snapmaker Orca 性能看板")
+    ap.add_argument("--brand", default="Orca 性能看板")
     args = ap.parse_args(argv)
-    out = build_dashboard(args.history, args.out, args.catalog)
+    out = build_dashboard(
+        args.history,
+        args.out,
+        args.catalog,
+        samples_yaml_path=args.samples_yaml,
+        title=args.title,
+        brand=args.brand,
+    )
     print(f"Generated Dashboard: {out} ({out.stat().st_size} bytes)")
     return 0
 

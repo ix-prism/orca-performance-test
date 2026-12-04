@@ -5,8 +5,10 @@ __pycache__/
 data/runs/
 data/cache/
 data/l1/
-# 测试报告为生成物，不入库（本地保留）
-data/reports/
+# 测试报告为生成物，默认不入库（仅看板成品 HTML 入库）
+data/reports/*
+!data/reports/Snapmaker_Orca_AB性能看板.html
+!data/reports/Snapmaker_Orca_基本模型性能看板.html
 .venv/
 # 用例层：目录结构与 README 入库，二进制样本不入 git（见 cases/README.md）
 cases/models/*
