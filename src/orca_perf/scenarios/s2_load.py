@@ -14,7 +14,6 @@ from pathlib import Path
 
 from orca_perf.core.storage import TimingEvent
 from orca_perf.driver import app as dapp
-from orca_perf.driver import bridge
 from orca_perf.monitor.sampler import sampling_window
 from orca_perf.scenarios.base import Scenario, ScenarioContext, ScenarioResult
 
@@ -29,8 +28,6 @@ class S2Load(Scenario):
         via = ctx.params.get("via", "import")
         with sampling_window(ctx, pid, settle_s=2.0):  # 1Hz 采样；退出时（计时已结束）汇总
             try:
-                # --bridge-check：计时窗口外取加载前快照（load_model 内点「打开」才是 start）
-                before = bridge.snapshot() if bridge.enabled() else None
                 r = dapp.load_model(pid, model, via=via, timeout_s=fe.timeout_s)
                 store.append_event(TimingEvent(
                     "start", r["t_start"], time.time(), detail=f"via={via} model={model.name}"))
@@ -45,7 +42,6 @@ class S2Load(Scenario):
                     "project_dialogs": r.get("project_dialogs", []),
                     "title_before": r["title_before"],
                     "title_after": r["title_after"],
-                    "ocr_precision_s": 0.25,   # 终点判定精度（±半周期）
                 }
                 if (r["evidence"].startswith("grace_timeout")
                         and not ctx.params.get("allow_grace_fallback")):
@@ -54,13 +50,6 @@ class S2Load(Scenario):
                         failure=(f"未观测到加载进度窗或标题变化（{r['evidence']}，"
                                  f"已等待 {duration_ms:.0f}ms），拒绝将兜底超时计为有效加载耗时"),
                         pid=None, metrics=metrics)
-                if before is not None:
-                    after = bridge.snapshot()     # 计时已结束，桥查询不影响耗时
-                    ok, why = bridge.confirm_load(before, after)
-                    metrics["bridge_check"] = {"ok": ok, "detail": why, "before": before, "after": after}
-                    if not ok:
-                        return ScenarioResult(ok=False, pid=None, metrics=metrics,
-                                              failure=f"桥旁证不成立，OCR 终点不可信：{why}")
                 return ScenarioResult(
                     ok=True, duration_ms=round(duration_ms, 2), pid=None,
                     metrics=metrics)

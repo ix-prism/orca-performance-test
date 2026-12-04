@@ -94,9 +94,9 @@ class Engine:
                        fp.hostname, fp.fingerprint_id(), fp.__dict__,
                        device_id=self.device_id, operator=self.operator,
                        precheck_summary=pre.summary(), fingerprint_drift=drift)
-        # 被测包身份：插桩包（orca-test-bridge）与发行包分开标注，防止基线混比
-        from orca_perf.driver import bridge as _bridge
-        meta.orca_version = _bridge.exe_build_info(self.s.exe_path)
+        # 被测包身份（纯黑盒读取 PE 版本 + exe/DLL 哈希，不依赖 bridge）
+        from orca_perf.core import binary_info
+        meta.orca_version = binary_info.exe_build_info(self.s.exe_path)
         meta.environment = envfp.collect_environment()
 
         # 纪律 1（闸门）：自检不过即中止本轮、数据作废（方案 3.2/6.1）。

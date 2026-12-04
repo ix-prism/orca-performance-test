@@ -161,17 +161,15 @@ def _choose_frames(metrics: dict, source: str) -> tuple[str | None, str]:
 
 
 class S7Fps(Scenario):
-    """视图操作帧时间：定速真实输入（SendInput）+ PresentMon（规范指标）+ 可选画布 trace（诊断）。
+    """视图操作帧时间：定速真实输入（SendInput）+ PresentMon / ETW Present（纯黑盒，不依赖 bridge）。
 
     params：op=rotate|pan|zoom（默认 rotate）；seconds（默认 15）；hz（注入频率，默认 240，
-    必须 ≥ 刷新率，否则本轮作废）；sample（模型，默认 M3，缺失时回退 M2）；
-    perf_trace=True（需 orca-test-bridge 插装包：设置 ORCA_PERF_TRACE 并把 trace 写进本轮目录）。
+    必须 ≥ 刷新率，否则本轮作废）；sample（模型，默认 M3，缺失时回退 M2）。
     注入达成率 < 90% 目标频率时本轮作废（帧间隔会被输入稀疏支配）。
     """
     scenario_id = "S7_FPS"
 
     def execute(self, ctx: ScenarioContext) -> ScenarioResult:
-        import os
         from orca_perf.driver import input_drive as drive
         from orca_perf.stats import frames as fstats
 
@@ -181,7 +179,6 @@ class S7Fps(Scenario):
         if op not in ("rotate", "pan", "zoom"):
             return ScenarioResult(ok=False, failure=f"未知 op={op}（rotate/pan/zoom）")
         hz = float(ctx.params.get("hz") or 240)   # 所有操作都须 ≥ 刷新率，否则帧间隔 = 输入间隔
-        root = Path(__file__).resolve().parents[3]
         # --model 给的是路径（params["model"]）；params["sample"] 可能只是名字（stem）
         from orca_perf.core.samples import sample_or_path
         m3 = ctx.params.get("model") or ctx.params.get("sample")
@@ -194,20 +191,7 @@ class S7Fps(Scenario):
                 sample = sample_or_path("M2")
         presentmon = _find_presentmon(s.ui.get("selectors", {}))
 
-        trace_path = store.dir / "perf_trace.csv"
-        want_trace = bool(ctx.params.get("perf_trace"))
-        saved_env = {k: os.environ.get(k) for k in ("ORCA_PERF_TRACE", "ORCA_PERF_TRACE_FILE")}
-        if want_trace:
-            os.environ["ORCA_PERF_TRACE"] = "1"
-            os.environ["ORCA_PERF_TRACE_FILE"] = str(trace_path)
-        try:
-            lr = dapp.launch(s.exe_path, s.process_names)
-        finally:
-            for k, v in saved_env.items():       # 只影响被测实例，不泄漏到后续场景
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
+        lr = dapp.launch(s.exe_path, s.process_names)
         pid = lr.pid
         csv_path = store.dir / "presentmon.csv"
         err_path = csv_path.with_suffix(".stderr.txt")
@@ -293,24 +277,9 @@ class S7Fps(Scenario):
             if etw is not None:
                 etw.stop()
             try:
-                dapp.quit_orca(pid, graceful_s=30)      # 优雅退出会把 trace 尾部刷盘
+                dapp.quit_orca(pid, graceful_s=30)
             except Exception:
                 pass
-
-        if want_trace:
-            if trace_path.exists() and drv is not None:
-                try:
-                    tr = fstats.read_perf_trace(trace_path)
-                    canvas = None if op == "zoom" else "view3d"
-                    metrics["canvas_trace"] = {
-                        "note": "诊断分解（插装包），不替代 PresentMon 指标",
-                        **fstats.trace_window_stats(tr, drv.qpc_start, drv.qpc_end, metrics.get("refresh_hz"), canvas),
-                        "file": str(trace_path),
-                    }
-                except Exception as e:
-                    metrics["canvas_trace"] = {"error": str(e)}
-            else:
-                metrics["canvas_trace"] = {"error": "未生成 trace 文件（被测包不是带 PerfTrace 的插装包？）"}
 
         if failure:
             return ScenarioResult(ok=False, failure=failure, metrics=metrics)

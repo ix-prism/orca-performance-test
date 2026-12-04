@@ -36,7 +36,7 @@ M1–M7 / MB 是真实 3MF 工程（从 100 个真实用例全集中按样本矩
 | 场景 | 命令 | 前提 / 典型耗时 |
 |---|---|---|
 | 环境检查 | `run.bat precheck` / `fingerprint --check` / `samples --verify` | — |
-| **帧时间多轮** | `run.bat fps-suite --op rotate,pan,zoom --repeat 10 --warmup 1`<br>打点开销对照：`--op rotate --ab-trace` | 每操作热身 W 轮 + 正式 N 轮，每轮各算 PresentMon p95，再取各轮 p95 的中位数/范围/CV（不把各轮帧混成一个池）；任一正式轮失败则该组不可作基线。`--ab-trace`：trace 关/开交替（每轮交换先后抵消漂移），给出开销是否在噪声内。报告 `data/reports/fps_suite_*.json` |
+| **帧时间多轮** | `run.bat fps-suite --op rotate,pan,zoom --repeat 10 --warmup 1` | 纯黑盒采集（PresentMon / ETW Present，不依赖 bridge）：每操作热身 W 轮 + 正式 N 轮，每轮各算 p95，再取各轮 p95 的中位数/范围/CV；任一正式轮失败则该组不可作基线。报告 `data/reports/fps_suite_*.json` |
 | **外部工具** | `run.bat setup-tools` | PresentMon 缺失则 `winget install Intel.PresentMon.Console`（portable，无需管理员），再真实试采 2s 验证能按时退出、带 QPC 列。实测 2.6 在非提升、令牌不含 Performance Log Users 组时也能采本用户进程；试采失败才给权限方向提示。`precheck` 中 PresentMon 为不拦截项 |
 | **黄金 datadir** | `run.bat golden`（换被测包后重建） | 每次启动都从 `data/golden/u1` 复制全新副本作 `--datadir`（不再用 `%APPDATA%`），`meta.datadir` 留档；冷启动在清缓存前复制。配置分三类：**必需**（首启向导完成、U1 机型/预设、zh_CN）、**去噪**（关闭启动时的预设同步/更新检查）、**保持 Orca 默认**（启动画面、每日提示、操作提示、自动备份、STEP 参数框、单实例——会改变被测路径，故意不写）。`orca.datadir_mode: user` 可退回用户目录 |
 | **S1 启动** | `run.bat run-s1 --cache hot -n 5`<br>带文件：加 `--with-file <3mf>`<br>冷启动：`--cache cold`（需管理员终端） | 冷启动需 RAMMap 且进程已提权（未提权会被前置拒绝，防 UAC 挂起）｜热启动 ~16s/次 |
@@ -46,13 +46,12 @@ M1–M7 / MB 是真实 3MF 工程（从 100 个真实用例全集中按样本矩
 | **矩阵采样** | `run.bat suite --scenario S2 --samples M1,M2,M7 --repeat 5` | 多样本×多次、每次全新实例、自动 n/中位/P90/CV |
 | **S5 资源** | `run.bat run --scenario S5_IDLE --duration 600`<br>`S5_RENDER`（旋转，~300s）｜`S5_COMPUTE`（切片峰值）<br>`S5_MULTI --instances 2`｜`S5_GRADIENT --tiers 0,25,50,75`｜`S5_CORES --cores 4` | 梯度全档需 ≥30GB 可用内存的干净环境 |
 | **S7 长稳** | `run.bat run --scenario S7_LS --cycles 30` | 30 轮约 2–3h；3 轮快验 `--cycles 3`；泄漏结论需 n≥10 |
-| **S7 帧率 / 视图操作** | `run.bat run --scenario S7_FPS --seconds 15 --param op=rotate`（`op=pan` / `op=zoom`）<br>插装包诊断：加 `--perf-trace` | SendInput 定速注入（默认 240Hz；低于显示刷新率或达成率 <90% 本轮作废——按需渲染下帧间隔会等于输入间隔）；PresentMon 以 `--qpc_time` 采样并按注入窗口截取 → `p95_ms` + `over_budget_pct`（预算 = 1000/窗口所在显示器刷新率）。`--perf-trace` 需 orca-test-bridge 插装包，另列画布 `render_cpu` / `swap_wait` / 帧间隔（诊断，不替代 PresentMon）。需 PresentMon Console + 管理员/Performance Log Users 组；缺失时只出诊断数据并判失败 |
+| **S7 帧率 / 视图操作** | `run.bat run --scenario S7_FPS --seconds 15 --param op=rotate`（`op=pan` / `op=zoom`） | 纯黑盒方案（不依赖 bridge）：SendInput 定速注入（默认 240Hz；低于显示刷新率或达成率 <90% 本轮作废——按需渲染下帧间隔会等于输入间隔）；PresentMon / ETW Present 按注入窗口截取 → `p95_ms` + `over_budget_pct`（预算 = 1000/窗口所在显示器刷新率）。需 PresentMon Console 或管理员/Performance Log Users 组 |
 | 试采全链 | `python scripts/run_trial.py` | 两轮 M2 + 一轮 M7，自动生成 MD 报告 |
-| 桥旁证复核 | `run.bat run --scenario S2 --model <模型> --bridge-check`（`suite` 同样支持） | 需 orca-test-bridge 插桩包；计时口径不变，计时窗口外用桥内部状态复核终点（S2 对象数增加、S3 切片结果有效），旁证不成立判失败；激活桥多一个本机 HTTP 线程，**正式基线勿开** |
 | **基线建设** | `run.bat baseline create --tier candidate --run-ids <id,…> --device <设备>`<br>`run.bat baseline promote --file <候选文件> --tier v1\|approved --reviewer <评审人>`<br>`run.bat baseline list` | 方案第 7 章。create 逐组校验（采样数、无失败轮、CV≤10%、事件齐全、单一构建、单一指纹、无漂移、设备已登记、渠道已填）并带完整身份字段；**只有 promote 能晋级且必须记评审人**；v1 冻结后需 `--replace-v1` 才能重建。注册表 `data/baselines/<设备>/index.json` |
 | **回归判定** | `run.bat compare --run-ids <id,…>`（默认取本设备 approved + v1） | 三层报告：同时给相对上一批准与相对锚点 v1 的增量；环境指纹不一致 → `ENV_CHANGED` 不判定；耗时/内存（Private Bytes）/帧率分别按阈值表判；附 Mann-Whitney U 精确 p（参考）与建议 n＝16×(CV÷红线差)²。报告 `data/reports/compare_*.md/.json` |
 | **交替复测** | `run.bat retest --baseline-exe <旧包> --candidate-exe <新包> --scenario S2 --models <模型> -n 5` | 黄线 / RETEST 时用：两包 ABAB（每轮交换先后）各跑 n 次后直接对比 |
-| 测指定包 | `run`/`suite`/`fps-suite` 加 `--exe <snapmaker-orca.exe>` | 覆盖 settings.yaml 的被测包；`meta.orca_version` 记版本、`build_id`（exe+主 DLL 哈希）、渠道/安装方式（settings `orca.channel` / `orca.install_method`）、flavor（release / bridge） |
+| 测指定包 | `run`/`suite`/`fps-suite` 加 `--exe <snapmaker-orca.exe>` | 覆盖 settings.yaml 的被测包；`meta.orca_version` 纯黑盒读取 PE 版本、`build_id`（exe+主 DLL 哈希）、渠道/安装方式（settings `orca.channel` / `orca.install_method`） |
 | 单跑报告 | `run.bat report --run-ids <id,…> --out <文件>.html` | 自包含 MD/HTML：汇总、聚合统计、自检、事件、指标；不指定 --out 时打印 JSON 聚合 |
 | 回归自检 | `pytest tests/ -q`（130+ 离线单测，不启动 Orca；SSH / Session 0 下也能跑）<br>`ORCA_PERF_LAUNCH_IT=1 pytest tests/ -q`（含真机门控） | — |
 
@@ -66,8 +65,9 @@ M1–M7 / MB 是真实 3MF 工程（从 100 个真实用例全集中按样本矩
 |---|---|---|
 | `scripts/run_gui_baseline_100.py` | **100 模型真实 GUI 全链基线**（纯 Win32 控件句柄状态机、零 OCR 计时；覆盖 S1 热启动、S2 打开工程、S3「切片单盘」、S4 纯 `*.gcode` 导出+刀路校验、全进程树 `Private Bytes` 峰值；支持 `--resume` 与 `--report-only`） | `python scripts/run_gui_baseline_100.py --exe <exe> --out-prefix data/reports/gui_v1`<br>断点续跑：`--resume`；仅重绘报告：`--report-only`；覆盖模型目录：`--models-dir <dir>` |
 | `scripts/compare_gui_baselines.py` | **双版本 GUI 基线 A/B 对比**：按 8%（耗时）/ 5%（内存）红线判定 `PASS/REGRESSION`，输出 S3 切片核心对照、状态翻转与 Top 10 退化/加速模型 | `python scripts/compare_gui_baselines.py --base base.json --cand cand.json --out diff.md` |
-| `scripts/perf_store.py` | **规范化增量性能账本（Schema v2.0）**：固化 S1–S7 共 30 个测试槽位与单模型明细（`data/perf_store/`），支持 `add-build` / `merge-slot` 增量回填与 `validate` 校验 | `python scripts/perf_store.py validate`<br>`python scripts/perf_store.py merge-slot --build-id <id> --slot S6.dialogs --json-file <json> --rebuild-dashboard` |
-| `scripts/build_perf_dashboard.py` | **离线纯白 HTML 性能看板**：从 `data/perf_store/perf_history.json` 生成单文件离线看板（版本 A/B 对比、多版本历史趋势、测试覆盖矩阵，支持交互勾选与居中分歧变化条） | `python scripts/build_perf_dashboard.py`（输出 `data/reports/Snapmaker_Orca_AB性能看板.html`） |
+| `scripts/run_gui_basic_ab.py` | **13 基本模型真实 GUI ABAB 对比**（`P_cube`–`P_torus`、`M8` STEP、`M1`–`M7`、`MB_P1S`；全链含 S1 热启动、S2–S5、S4 多格式导出、S6 对话框，自动写入独立基本模型 JSON 库 `data/perf_store_basic/`） | `python scripts/run_gui_basic_ab.py --s1-rounds 3`<br>仅重建 JSON 库：`--store-only` |
+| `scripts/perf_store.py` | **规范化增量性能账本（Schema v2.0）**：固化 S1–S7 共 30 个测试槽位与 36 字段单模型明细（`data/perf_store/` 与 `data/perf_store_basic/`），支持 `add-build` / `ingest-run` / `merge-slot` / `validate` | `python scripts/perf_store.py validate`<br>`python scripts/perf_store.py ingest-run --build-id <id> --run-dir data/runs/<run_id> --rebuild-dashboard` |
+| `scripts/build_perf_dashboard.py` | **离线纯白 HTML 性能看板**：从 `perf_history.json` 生成单文件离线看板（版本 A/B 对比、多版本历史趋势、测试覆盖矩阵，支持交互勾选与居中分歧变化条）；两份看板成品已同步入库 | `python scripts/build_perf_dashboard.py`（输出 `data/reports/Snapmaker_Orca_AB性能看板.html` 与 `Snapmaker_Orca_基本模型性能看板.html`） |
 | `scripts/run_l1_suite.py` | **L1 零插装基线**：`datadir_golden` 复制 + `ORCA_STARTUP_PROFILE=1`（`T_show`/`T_ready` 阶段拆解）+ 三档 CLI 切片（`small`/`multi`/`tree`） | `python scripts/run_l1_suite.py --exe <exe> --runs 3 --tag <tag>` |
 | `scripts/run_export_cli.py` | **100 模型无头 CLI 批量基线**：`--slice 1` 串行测加载+切片+导出，支持第三方 Bambu 3MF 临时副本 U1 标准化（热床居中 + 挤出机槽位映射）；与 GUI runner 一样屏蔽工程内 `post_process` 并核对实际预设（`preset_check` 列） | `python scripts/run_export_cli.py --exe <exe>`（默认读模型仓库 `real/`；`--models-dir <dir>` 可指向别的目录） |
 

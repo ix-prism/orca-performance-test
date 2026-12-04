@@ -3,7 +3,7 @@
 Orca 的 3D 画布按需渲染：只有输入/状态把画布置脏才会出帧。拖动期间的帧间隔因此
 受输入事件速率支配——旧实现每秒仅 12 次鼠标移动，测出来的"帧时间"其实是输入间隔。
 本模块用 SendInput 以固定频率（默认 240Hz，应 ≥ 显示刷新率）注入真实鼠标事件，
-并以 QueryPerformanceCounter（与 PresentMon --qpc_time、ORCA_PERF_TRACE 同一时钟）
+并以 QueryPerformanceCounter（与 PresentMon --qpc_time / ETW Present 同一时钟）
 记录注入窗口，供帧数据按时间窗对齐。注入达成率/抖动随结果返回，未达标的数据应作废。
 """
 from __future__ import annotations

@@ -79,9 +79,6 @@ def cmd_suite(args) -> int:
     from orca_perf.stats.metrics import summarize
 
     s = get_settings()
-    if getattr(args, "bridge_check", False):
-        from orca_perf.driver import bridge as _bridge
-        print(f"[bridge-check] orca-test-bridge 已激活，端口 {_bridge.enable()}")
     scen = args.scenario
     if scen not in ("S1", "S2", "S3", "S4"):
         print("suite 仅适用于 S1–S4；S5/S7 子场景自带循环", file=sys.stderr)
@@ -250,9 +247,6 @@ def cmd_run(args) -> int:
     from orca_perf.driver import app as dapp
 
     s = get_settings()
-    if getattr(args, "bridge_check", False):
-        from orca_perf.driver import bridge as _bridge
-        print(f"[bridge-check] orca-test-bridge 已激活，端口 {_bridge.enable()}")
     scen = args.scenario
     params: dict = {"min_free_mem_gb": args.min_free_gb}
     for kv in args.param:
@@ -264,8 +258,6 @@ def cmd_run(args) -> int:
         params.setdefault("sample", model.stem)
     if args.sample:
         params["sample"] = args.sample
-    if getattr(args, "perf_trace", False):
-        params["perf_trace"] = True
     for fld in ("duration_s", "instances", "cycles", "seconds"):
         v = getattr(args, fld)
         if v is not None:
@@ -342,8 +334,7 @@ def cmd_run(args) -> int:
 def cmd_fps_suite(args) -> int:
     """S7_FPS 多轮：每个操作热身 W 轮 + 正式 N 轮，每轮各算 p95，再取各轮 p95 的中位数 / CV。
 
-    规范口径：丢弃热身；任一正式轮失败则该组不可作基线。--ab-trace 时 trace 关/开交替执行
-    （每轮交换先后，抵消热漂移/后台漂移），输出打点开销是否在噪声内。
+    纯黑盒采集（PresentMon / ETW Present，不依赖 bridge）：丢弃热身；任一正式轮失败则该组不可作基线。
     """
     import json as _json
     import time as _t
@@ -355,79 +346,63 @@ def cmd_fps_suite(args) -> int:
     s = get_settings()
     eng = Engine(device_id=args.device, operator=args.operator)
     ops = [o.strip() for o in args.op.split(",") if o.strip()]
-    variants = [False, True] if args.ab_trace else [bool(args.perf_trace)]
     model = Path(args.model).resolve() if args.model else None
     runs: list[dict] = []
-    total = len(ops) * (args.warmup + args.repeat) * len(variants)
+    total = len(ops) * (args.warmup + args.repeat)
     k = 0
     for op in ops:
         for i in range(args.warmup + args.repeat):
-            order = variants if i % 2 == 0 else list(reversed(variants))
-            for trace_on in order:
-                k += 1
-                from orca_perf.driver.input_drive import wait_unlocked
-                if not wait_unlocked(float(getattr(args, "lock_wait_min", 60)) * 60,
-                                     log=lambda m: print(m, flush=True)):
-                    print("  [lock] 桌面锁定超时，fps-suite 中止", flush=True)
-                    return 1
-                params = {"op": op, "seconds": args.seconds, "hz": args.hz, "perf_trace": trace_on,
-                          "min_free_mem_gb": args.min_free_gb, "frame_source": args.frame_source}
-                if model:
-                    params["model"] = str(model)
-                    params["sample"] = model.stem
-                o = eng.run_scenario("S7_FPS", CacheMode.HOT, repeat_index=i, params=params)
-                rp = s.data_root / "runs" / o.run_id / "result.json"
-                m = _json.loads(rp.read_text(encoding="utf-8")).get("metrics", {}) if rp.exists() else {}
-                pm = m.get("frames") or {}           # 规范帧源（PresentMon 或 ETW Present，见 frame_source）
-                ct = m.get("canvas_trace") or {}
-                rec = {
-                    "op": op, "trace": trace_on, "index": i, "warmup": i < args.warmup,
-                    "run_id": o.run_id, "ok": o.ok, "failure": (o.failure or "")[:200],
-                    "p95_ms": pm.get("p95_ms"), "p99_ms": pm.get("p99_ms"), "p50_ms": pm.get("p50_ms"),
-                    "over_budget_pct": pm.get("over_budget_pct"), "frames": pm.get("frames"),
-                    "frame_source": pm.get("frame_source"),
-                    "achieved_hz": (m.get("input") or {}).get("achieved_hz"),
-                    "refresh_hz": m.get("refresh_hz"),
-                    "trace_render_cpu_p95": (ct.get("render_cpu") or {}).get("p95_ms"),
-                    "trace_interval_p95": (ct.get("interval") or {}).get("p95_ms"),
-                }
-                runs.append(rec)
-                tag = "热身" if rec["warmup"] else "正式"
-                print(f"[{k}/{total}] {op} trace={'on' if trace_on else 'off'} {tag}#{i} "
-                      f"ok={o.ok} p95={rec['p95_ms']} over={rec['over_budget_pct']}% "
-                      f"{('FAIL ' + rec['failure'][:80]) if not o.ok else ''}", flush=True)
-                _t.sleep(args.gap)
+            k += 1
+            from orca_perf.driver.input_drive import wait_unlocked
+            if not wait_unlocked(float(getattr(args, "lock_wait_min", 60)) * 60,
+                                 log=lambda m: print(m, flush=True)):
+                print("  [lock] 桌面锁定超时，fps-suite 中止", flush=True)
+                return 1
+            params = {"op": op, "seconds": args.seconds, "hz": args.hz,
+                      "min_free_mem_gb": args.min_free_gb, "frame_source": args.frame_source}
+            if model:
+                params["model"] = str(model)
+                params["sample"] = model.stem
+            o = eng.run_scenario("S7_FPS", CacheMode.HOT, repeat_index=i, params=params)
+            rp = s.data_root / "runs" / o.run_id / "result.json"
+            m = _json.loads(rp.read_text(encoding="utf-8")).get("metrics", {}) if rp.exists() else {}
+            pm = m.get("frames") or {}           # 规范帧源（PresentMon 或 ETW Present，见 frame_source）
+            rec = {
+                "op": op, "index": i, "warmup": i < args.warmup,
+                "run_id": o.run_id, "ok": o.ok, "failure": (o.failure or "")[:200],
+                "p95_ms": pm.get("p95_ms"), "p99_ms": pm.get("p99_ms"), "p50_ms": pm.get("p50_ms"),
+                "over_budget_pct": pm.get("over_budget_pct"), "frames": pm.get("frames"),
+                "frame_source": pm.get("frame_source"),
+                "achieved_hz": (m.get("input") or {}).get("achieved_hz"),
+                "refresh_hz": m.get("refresh_hz"),
+            }
+            runs.append(rec)
+            tag = "热身" if rec["warmup"] else "正式"
+            print(f"[{k}/{total}] {op} {tag}#{i} "
+                  f"ok={o.ok} p95={rec['p95_ms']} over={rec['over_budget_pct']}% "
+                  f"{('FAIL ' + rec['failure'][:80]) if not o.ok else ''}", flush=True)
+            _t.sleep(args.gap)
 
     groups: dict = {}
     for op in ops:
-        for trace_on in variants:
-            rs = [r for r in runs if r["op"] == op and r["trace"] == trace_on and not r["warmup"]]
-            ok = [r for r in rs if r["ok"] and r["p95_ms"] is not None]
-            srcs = sorted({r["frame_source"] for r in ok if r["frame_source"]})
-            # 不同帧源不可混成一组基线：混源时整组不可作基线
-            g = {"runs": len(rs), "ok_runs": len(ok), "frame_sources": srcs,
-                 "valid_for_baseline": len(ok) == args.repeat == len(rs) and len(srcs) == 1}
-            if ok:
-                g["p95_ms"] = fstats.aggregate_runs([r["p95_ms"] for r in ok])
-                g["over_budget_pct"] = fstats.aggregate_runs([r["over_budget_pct"] for r in ok])
-                g["p99_ms"] = fstats.aggregate_runs([r["p99_ms"] for r in ok])
-                if trace_on and all(r["trace_render_cpu_p95"] is not None for r in ok):
-                    g["trace_render_cpu_p95_ms"] = fstats.aggregate_runs([r["trace_render_cpu_p95"] for r in ok])
-            groups[f"{op}|trace={'on' if trace_on else 'off'}"] = g
-    ab = {}
-    if args.ab_trace:
-        for op in ops:
-            off = [r["p95_ms"] for r in runs if r["op"] == op and not r["trace"] and not r["warmup"] and r["ok"]]
-            on = [r["p95_ms"] for r in runs if r["op"] == op and r["trace"] and not r["warmup"] and r["ok"]]
-            if len(off) >= 2 and len(on) >= 2:
-                ab[op] = fstats.ab_compare(off, on)
+        rs = [r for r in runs if r["op"] == op and not r["warmup"]]
+        ok = [r for r in rs if r["ok"] and r["p95_ms"] is not None]
+        srcs = sorted({r["frame_source"] for r in ok if r["frame_source"]})
+        # 不同帧源不可混成一组基线：混源时整组不可作基线
+        g = {"runs": len(rs), "ok_runs": len(ok), "frame_sources": srcs,
+             "valid_for_baseline": len(ok) == args.repeat == len(rs) and len(srcs) == 1}
+        if ok:
+            g["p95_ms"] = fstats.aggregate_runs([r["p95_ms"] for r in ok])
+            g["over_budget_pct"] = fstats.aggregate_runs([r["over_budget_pct"] for r in ok])
+            g["p99_ms"] = fstats.aggregate_runs([r["p99_ms"] for r in ok])
+        groups[op] = g
 
     out = Path(args.out) if args.out else s.data_root / "reports" / f"fps_suite_{_t.strftime('%Y%m%d-%H%M%S')}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     report = {"params": {"ops": ops, "repeat": args.repeat, "warmup": args.warmup, "seconds": args.seconds,
-                         "hz": args.hz, "ab_trace": bool(args.ab_trace), "model": str(model) if model else None,
+                         "hz": args.hz, "model": str(model) if model else None,
                          "frame_source": args.frame_source},
-              "groups": groups, "ab_trace": ab, "runs": runs}
+              "groups": groups, "runs": runs}
     out.write_text(_json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print("\n== 汇总（每轮 p95 的中位数 / 范围 / CV；热身已丢弃）==")
@@ -437,8 +412,6 @@ def cmd_fps_suite(args) -> int:
         print(f"  {key:22s} n={g['ok_runs']}/{g['runs']} 帧源={','.join(g['frame_sources'])} 基线可用={g['valid_for_baseline']}  "
               f"p95 中位 {p.get('median')}ms [{p.get('min')}–{p.get('max')}] CV {p.get('cv_pct')}%  "
               f"超预算中位 {ob.get('median')}%")
-    for op, c in ab.items():
-        print(f"  A/B {op}: trace 开/关 p95 中位差 {c['delta_median_pct']}%（噪声 {c['noise_pct']}%）→ {c['verdict']}")
     print(f"报告：{out}")
     return 0 if all(g["valid_for_baseline"] for g in groups.values()) else 1
 
@@ -680,7 +653,7 @@ def cmd_retest(args) -> int:
                                    case_set=None, case_ids=None, case_filter=None, repeat=1, gap=args.gap,
                                    cache=args.cache, via=args.via, allow_project_preset=False, out_dir=None,
                                    min_free_gb=args.min_free_gb, device=args.device, operator=args.operator,
-                                   bridge_check=False, order="sequential", exe=None, collect=collected[side])
+                                   order="sequential", exe=None, collect=collected[side])
                 print(f"[retest {i + 1}/{args.repeat}] {side}: {exes[side]}", flush=True)
                 cmd_suite(ns)
     finally:
@@ -770,7 +743,6 @@ def main(argv=None) -> int:
     suite.add_argument("--exe", default=None, help="覆盖 settings.yaml 的被测 exe（测已构建包 / 发布包）")
     suite.add_argument("--order", choices=["interleaved", "sequential"], default="interleaved",
                        help="interleaved：每轮内样本顺序随机、轮间交错（抵消状态漂移，方案 6.1）")
-    suite.add_argument("--bridge-check", action="store_true", help="激活 orca-test-bridge，在计时窗口外用桥内部状态复核 S2/S3 终点（需插桩包；正式基线勿开）")
     suite.set_defaults(func=cmd_suite)
 
     run = sub.add_parser("run", help="通用场景执行（S1–S7 及子场景）")
@@ -788,8 +760,6 @@ def main(argv=None) -> int:
     run.add_argument("--cores", type=int, default=None)
     run.add_argument("--cycles", type=int, default=None)
     run.add_argument("--seconds", type=float, default=None)
-    run.add_argument("--perf-trace", action="store_true", dest="perf_trace",
-                     help="S7_FPS：开启 ORCA_PERF_TRACE 画布帧/提交打点（需 orca-test-bridge 插装包，诊断用）")
     run.add_argument("--out-dir", default=None)
     run.add_argument("--format", choices=["gcode", "3mf_normal", "3mf_compact", "stl"], default="gcode",
                      help="S4 导出格式（默认纯 *.gcode）")
@@ -798,20 +768,17 @@ def main(argv=None) -> int:
     run.add_argument("--device", default="")
     run.add_argument("--operator", default="")
     run.add_argument("--exe", default=None, help="覆盖 settings.yaml 的被测 exe")
-    run.add_argument("--bridge-check", action="store_true", help="激活 orca-test-bridge，在计时窗口外用桥内部状态复核 S2/S3 终点（需插桩包；正式基线勿开）")
     run.set_defaults(func=cmd_run)
 
     sub.add_parser("precheck").set_defaults(func=cmd_precheck)
 
-    fs = sub.add_parser("fps-suite", help="S7_FPS 多轮（热身+N 轮，每轮 p95 → 中位数/CV），可 --ab-trace 对照打点开销")
+    fs = sub.add_parser("fps-suite", help="S7_FPS 多轮（热身+N 轮，每轮 p95 → 中位数/CV，纯黑盒 PresentMon/ETW）")
     fs.add_argument("--op", default="rotate", help="rotate,pan,zoom（逗号分隔）")
     fs.add_argument("--repeat", type=int, default=10)
     fs.add_argument("--warmup", type=int, default=1)
     fs.add_argument("--seconds", type=float, default=10.0)
     fs.add_argument("--hz", type=float, default=240.0)
     fs.add_argument("--model", default=None)
-    fs.add_argument("--perf-trace", action="store_true")
-    fs.add_argument("--ab-trace", action="store_true", help="trace 关/开交替执行并对比 p95（打点开销）")
     fs.add_argument("--frame-source", choices=["auto", "presentmon", "etw"], default="auto",
                     help="规范帧源：auto=PresentMon 有帧用它，缺失/未归因时用 ETW Present 间隔；基线须同源")
     fs.add_argument("--lock-wait-min", type=float, default=60)
